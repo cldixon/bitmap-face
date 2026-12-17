@@ -16,6 +16,7 @@ const ROOT = new URL("..", import.meta.url).pathname;
 const RUNS = join(ROOT, "data", "runs");
 const WEB = join(ROOT, "web");
 const PORT = Number(Bun.env.PORT ?? 4400);
+const FACE32_DATA = new Set(["/data/face32/decoder.json", "/data/face32/decoder.bin"]);
 
 const TARGETS = ["grid_only", "transcribe", "hex_only", "both"] as const;
 
@@ -209,7 +210,18 @@ Bun.serve({
       return found ? json(found) : json({ error: "no such suite" }, 404);
     }
 
-    const asset = pathname === "/" ? "index.html" : pathname.slice(1);
+    // The live 32 x 32 face (web/face32/) decodes in the browser, so it needs
+    // the exported weights, which live with the rest of the model's files.
+    if (pathname === "/face32") return Response.redirect("/face32/", 302);
+    if (FACE32_DATA.has(pathname)) {
+      const weights = file(join(ROOT, pathname));
+      return (await weights.exists())
+        ? new Response(weights, { headers: { "cache-control": "no-store" } })
+        : new Response("run: python -m bitmap_face.face32.export_web", { status: 404 });
+    }
+
+    const asset =
+      pathname === "/" ? "index.html" : pathname === "/face32/" ? "face32/index.html" : pathname.slice(1);
     if (asset.includes("..")) return new Response("no", { status: 400 });
     const served = file(join(WEB, asset));
     if (await served.exists()) return new Response(served);
@@ -220,3 +232,4 @@ Bun.serve({
 
 console.log(`control panel  http://localhost:${PORT}`);
 console.log(`reading        ${RUNS}`);
+console.log(`live face      http://localhost:${PORT}/face32/`);

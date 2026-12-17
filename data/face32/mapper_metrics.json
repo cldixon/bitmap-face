@@ -1,0 +1,104 @@
+{
+  "train_faces": 80000,
+  "parameters": 189200,
+  "seconds": 318.2,
+  "held_out": {
+    "n": 2000,
+    "pixel_errors": 2.6089999675750732,
+    "median": 2.0,
+    "p95": 9.0,
+    "exact": 0.36649999022483826,
+    "encoder_pixel_errors": 0.7139999866485596,
+    "latent_rmse": 0.17118440568447113
+  },
+  "keyframes": {
+    "n": 93,
+    "pixel_errors": 1.204301118850708,
+    "median": 0.0,
+    "p95": 7.0,
+    "exact": 0.6774193644523621,
+    "encoder_pixel_errors": 0.29032257199287415,
+    "latent_rmse": 0.10259042680263519
+  },
+  "uniform_knobs": {
+    "n": 500,
+    "pixel_errors": 70.05000305175781,
+    "median": 68.0,
+    "p95": 103.04999542236328,
+    "exact": 0.0,
+    "encoder_pixel_errors": 51.02199935913086,
+    "latent_rmse": 1.0668236017227173
+  },
+  "args": {
+    "n": 80000,
+    "distill_epochs": 60,
+    "tune_epochs": 3,
+    "batch": 256,
+    "lr": 0.002,
+    "tune_lr": 0.0005,
+    "hidden": 256,
+    "depth": 3,
+    "octaves": 3,
+    "anchor_weight": 20.0,
+    "seed": 0
+  },
+  "history": [
+    {
+      "phase": "distill",
+      "epoch": 10,
+      "distill": 1.109,
+      "held_pixel_errors": 5.37
+    },
+    {
+      "phase": "distill",
+      "epoch": 20,
+      "distill": 0.759,
+      "held_pixel_errors": 4.427
+    },
+    {
+      "phase": "distill",
+      "epoch": 30,
+      "distill": 0.566,
+      "held_pixel_errors": 3.52
+    },
+    {
+      "phase": "distill",
+      "epoch": 40,
+      "distill": 0.417,
+      "held_pixel_errors": 3.182
+    },
+    {
+      "phase": "distill",
+      "epoch": 50,
+      "distill": 0.33,
+      "held_pixel_errors": 2.935
+    },
+    {
+      "phase": "distill",
+      "epoch": 60,
+      "distill": 0.299,
+      "held_pixel_errors": 2.858
+    },
+    {
+      "phase": "tune",
+      "epoch": 1,
+      "recon": 5.907,
+      "distill": 0.325,
+      "held_pixel_errors": 2.875
+    },
+    {
+      "phase": "tune",
+      "epoch": 2,
+      "recon": 5.779,
+      "distill": 0.342,
+      "held_pixel_errors": 2.661
+    },
+    {
+      "phase": "tune",
+      "epoch": 3,
+      "recon": 5.157,
+      "distill": 0.316,
+      "held_pixel_errors": 2.609
+    }
+  ]
+}
