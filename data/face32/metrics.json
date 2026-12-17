@@ -1,0 +1,301 @@
+{
+  "train_faces": 40000,
+  "epochs": 30,
+  "parameters": 1409115,
+  "decoder_parameters": 711329,
+  "seconds": 791.8,
+  "held_out": {
+    "pixel_errors": 1.3825000524520874,
+    "exact": 0.4950000047683716
+  },
+  "keyframes": {
+    "pixel_errors": 0.29032257199287415,
+    "exact": 0.8279569745063782
+  },
+  "interpolation": {
+    "latent_max_step": 23.21875,
+    "crossfade_step": 66.015625
+  },
+  "args": {
+    "n": 40000,
+    "epochs": 30,
+    "batch": 256,
+    "lr": 0.002,
+    "beta": 0.5,
+    "gamma": 20.0,
+    "seed": 0,
+    "out": "data/face32"
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "recon": 528.222,
+      "kl": 186.464,
+      "aux": 1.766,
+      "held_pixel_errors": 146.47,
+      "key_pixel_errors": 149.054,
+      "key_exact": 0.0
+    },
+    {
+      "epoch": 2,
+      "recon": 165.31,
+      "kl": 178.562,
+      "aux": 0.923,
+      "held_pixel_errors": 42.384,
+      "key_pixel_errors": 45.484,
+      "key_exact": 0.0
+    },
+    {
+      "epoch": 3,
+      "recon": 82.719,
+      "kl": 50.371,
+      "aux": 0.606,
+      "held_pixel_errors": 31.365,
+      "key_pixel_errors": 33.333,
+      "key_exact": 0.0
+    },
+    {
+      "epoch": 4,
+      "recon": 55.843,
+      "kl": 39.635,
+      "aux": 0.431,
+      "held_pixel_errors": 18.053,
+      "key_pixel_errors": 17.882,
+      "key_exact": 0.022
+    },
+    {
+      "epoch": 5,
+      "recon": 35.054,
+      "kl": 36.901,
+      "aux": 0.326,
+      "held_pixel_errors": 10.858,
+      "key_pixel_errors": 9.914,
+      "key_exact": 0.054
+    },
+    {
+      "epoch": 6,
+      "recon": 25.254,
+      "kl": 33.927,
+      "aux": 0.275,
+      "held_pixel_errors": 8.915,
+      "key_pixel_errors": 7.817,
+      "key_exact": 0.043
+    },
+    {
+      "epoch": 7,
+      "recon": 21.745,
+      "kl": 31.099,
+      "aux": 0.249,
+      "held_pixel_errors": 6.655,
+      "key_pixel_errors": 4.839,
+      "key_exact": 0.151
+    },
+    {
+      "epoch": 8,
+      "recon": 18.612,
+      "kl": 29.204,
+      "aux": 0.229,
+      "held_pixel_errors": 6.458,
+      "key_pixel_errors": 4.871,
+      "key_exact": 0.151
+    },
+    {
+      "epoch": 9,
+      "recon": 16.842,
+      "kl": 27.606,
+      "aux": 0.217,
+      "held_pixel_errors": 5.426,
+      "key_pixel_errors": 4.065,
+      "key_exact": 0.183
+    },
+    {
+      "epoch": 10,
+      "recon": 15.245,
+      "kl": 26.688,
+      "aux": 0.208,
+      "held_pixel_errors": 4.391,
+      "key_pixel_errors": 2.269,
+      "key_exact": 0.419
+    },
+    {
+      "epoch": 11,
+      "recon": 13.72,
+      "kl": 26.402,
+      "aux": 0.199,
+      "held_pixel_errors": 4.043,
+      "key_pixel_errors": 2.28,
+      "key_exact": 0.323
+    },
+    {
+      "epoch": 12,
+      "recon": 12.704,
+      "kl": 26.287,
+      "aux": 0.191,
+      "held_pixel_errors": 3.707,
+      "key_pixel_errors": 2.054,
+      "key_exact": 0.43
+    },
+    {
+      "epoch": 13,
+      "recon": 11.886,
+      "kl": 26.141,
+      "aux": 0.185,
+      "held_pixel_errors": 3.4,
+      "key_pixel_errors": 2.28,
+      "key_exact": 0.398
+    },
+    {
+      "epoch": 14,
+      "recon": 11.093,
+      "kl": 25.995,
+      "aux": 0.18,
+      "held_pixel_errors": 3.1,
+      "key_pixel_errors": 1.355,
+      "key_exact": 0.548
+    },
+    {
+      "epoch": 15,
+      "recon": 10.647,
+      "kl": 25.914,
+      "aux": 0.176,
+      "held_pixel_errors": 2.812,
+      "key_pixel_errors": 1.075,
+      "key_exact": 0.634
+    },
+    {
+      "epoch": 16,
+      "recon": 10.001,
+      "kl": 25.9,
+      "aux": 0.173,
+      "held_pixel_errors": 2.503,
+      "key_pixel_errors": 1.183,
+      "key_exact": 0.581
+    },
+    {
+      "epoch": 17,
+      "recon": 9.451,
+      "kl": 25.837,
+      "aux": 0.17,
+      "held_pixel_errors": 2.385,
+      "key_pixel_errors": 0.817,
+      "key_exact": 0.656
+    },
+    {
+      "epoch": 18,
+      "recon": 8.931,
+      "kl": 25.713,
+      "aux": 0.167,
+      "held_pixel_errors": 2.418,
+      "key_pixel_errors": 0.989,
+      "key_exact": 0.559
+    },
+    {
+      "epoch": 19,
+      "recon": 8.618,
+      "kl": 25.654,
+      "aux": 0.165,
+      "held_pixel_errors": 2.145,
+      "key_pixel_errors": 0.828,
+      "key_exact": 0.677
+    },
+    {
+      "epoch": 20,
+      "recon": 8.169,
+      "kl": 25.617,
+      "aux": 0.163,
+      "held_pixel_errors": 1.992,
+      "key_pixel_errors": 0.634,
+      "key_exact": 0.699
+    },
+    {
+      "epoch": 21,
+      "recon": 7.837,
+      "kl": 25.599,
+      "aux": 0.161,
+      "held_pixel_errors": 2.009,
+      "key_pixel_errors": 0.699,
+      "key_exact": 0.667
+    },
+    {
+      "epoch": 22,
+      "recon": 7.549,
+      "kl": 25.56,
+      "aux": 0.16,
+      "held_pixel_errors": 1.801,
+      "key_pixel_errors": 0.441,
+      "key_exact": 0.774
+    },
+    {
+      "epoch": 23,
+      "recon": 7.247,
+      "kl": 25.521,
+      "aux": 0.159,
+      "held_pixel_errors": 1.665,
+      "key_pixel_errors": 0.462,
+      "key_exact": 0.763
+    },
+    {
+      "epoch": 24,
+      "recon": 6.976,
+      "kl": 25.483,
+      "aux": 0.158,
+      "held_pixel_errors": 1.604,
+      "key_pixel_errors": 0.452,
+      "key_exact": 0.774
+    },
+    {
+      "epoch": 25,
+      "recon": 6.776,
+      "kl": 25.48,
+      "aux": 0.157,
+      "held_pixel_errors": 1.538,
+      "key_pixel_errors": 0.333,
+      "key_exact": 0.806
+    },
+    {
+      "epoch": 26,
+      "recon": 6.579,
+      "kl": 25.443,
+      "aux": 0.156,
+      "held_pixel_errors": 1.461,
+      "key_pixel_errors": 0.323,
+      "key_exact": 0.828
+    },
+    {
+      "epoch": 27,
+      "recon": 6.407,
+      "kl": 25.488,
+      "aux": 0.155,
+      "held_pixel_errors": 1.426,
+      "key_pixel_errors": 0.301,
+      "key_exact": 0.839
+    },
+    {
+      "epoch": 28,
+      "recon": 6.298,
+      "kl": 25.438,
+      "aux": 0.155,
+      "held_pixel_errors": 1.395,
+      "key_pixel_errors": 0.226,
+      "key_exact": 0.849
+    },
+    {
+      "epoch": 29,
+      "recon": 6.212,
+      "kl": 25.411,
+      "aux": 0.155,
+      "held_pixel_errors": 1.391,
+      "key_pixel_errors": 0.269,
+      "key_exact": 0.839
+    },
+    {
+      "epoch": 30,
+      "recon": 6.199,
+      "kl": 25.452,
+      "aux": 0.155,
+      "held_pixel_errors": 1.383,
+      "key_pixel_errors": 0.29,
+      "key_exact": 0.828
+    }
+  ]
+}
