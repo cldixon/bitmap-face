@@ -105,6 +105,51 @@ What survived and is worth re-testing:
   runs prove very little. Hence `--replicates`.
 
 
+## 32 x 32: a face vocabulary and a 16-number latent
+
+The experiments above ask whether a language model can *draw* a face as text.
+`bitmap_face/face32/` starts on a different question: what is the smallest
+continuous space every face we care about lives in? If it is small, a head
+bolted onto a language model can emit a handful of numbers per token instead of
+1,024 pixels, and a decoder draws the face fast enough to animate beside the
+text.
+
+**Why 32 x 32.** It is the classic Mac icon size, and the room it adds over
+16 x 10 is exactly the room expression needs: brows that slope, lids that press
+or droop, a mouth that can be open, toothy or lopsided, and visible intensity
+between "a little sad" and "crying". At 16 x 10 most of those collapse to the
+same few pixels. Rows are 32 bits, so the hex form is eight digits a row and
+`bitmap.py` handles it unchanged.
+
+**The vocabulary** is procedural. `parts.py` draws a face from 26 knobs (eye
+openness, gaze, lid tilt, brow slope, mouth curve, teeth, tears and so on);
+`emotions.py` names 23 expressions as anchor points in that knob space, from the
+basic-emotion families plus the conversational states a face beside a chat
+needs most (thinking, confused, skeptical, bored, embarrassed). Intensity is the
+line from neutral to the anchor. The 93 keyframes are committed in both written
+forms in `data/face32/vocabulary.jsonl`. The style lives in the space of 32 x 32
+Mac icons without reproducing any particular one; nothing is traced.
+
+**The autoencoder** is a small convolutional VAE (16-number latent, ~0.7M
+decoder parameters) trained on 40,000 faces sampled around the keyframes --
+blends of two expressions, glances, blinks -- because a live face spends most
+of its time *between* named expressions. A light KL term keeps the space packed
+so straight lines between faces decode to motion rather than glitches, and a
+tiny readout predicts the knobs from the latent so the next stage can check
+what a latent says without decoding it.
+
+```sh
+uv sync --group face                      # adds torch + numpy
+python -m bitmap_face.face32.vocab        # rewrite data/face32/vocabulary.jsonl
+python -m bitmap_face.face32.train        # CPU, ~13 min on 4 cores
+python -m bitmap_face.face32.preview      # data/face32/preview.html
+```
+
+`data/face32/metrics.json` holds the numbers from the committed checkpoint
+(`autoencoder.pt`), and `preview.html` shows playback through the latent,
+interpolations, every keyframe beside its reconstruction, and each latent
+dimension swept on its own.
+
 ## Layout
 
 ```
@@ -119,6 +164,7 @@ bitmap_face/outcome.py      the five states an attempt can reach
 bitmap_face/run.py          the experiment
 bitmap_face/export.py       run records -> a compact index
 web/                        the control panel: vanilla JS, no dependencies
+bitmap_face/face32/         32 x 32 vocabulary, autoencoder, preview (see above)
 tests/                      the conversion is the instrument, so it is tested first
 data/runs/                  run records
 ```

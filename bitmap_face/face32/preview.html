@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face latent v1</title>
+<meta name="claude:search" content="A preview of a small autoencoder that compresses 32 by 32 one-bit bitmap faces into 16 numbers. It plays an animated pixel face driven through the latent space, shows interpolations between expressions, every keyframe beside its reconstruction, and a sweep of each latent dimension. Looks like an early black and white Macintosh icon sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0d0d);--ink:light-dark(#111111,#f2f2f2);--px:light-dark(#000000,#f5f5f5);--off:light-dark(#ffffff,#0d0d0d);--rule:light-dark(#d9d9d9,#333333);--muted:light-dark(#555555,#a8a8a8);--panel:light-dark(#f2f2f2,#191919);--acc:#e8251a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Pixelify Sans","IBM Plex Sans",monospace;font-weight:700;line-height:1.05;margin:0 0 12px}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(26px,3.4vw,34px)}
+p{max-width:68ch;margin:0 0 12px}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.band+.band{border-top:1px solid var(--rule)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}}
+.screen{background:var(--panel);border:2px solid var(--ink);border-radius:14px;padding:clamp(14px,3vw,28px);display:grid;place-items:center;gap:10px}
+.screen canvas{width:min(100%,384px);aspect-ratio:1;image-rendering:pixelated;background:var(--off);border:1px solid var(--rule)}
+.now{font-family:"Pixelify Sans",monospace;font-size:22px}
+.lede{font-size:18px}
+.bars{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px;height:96px;align-items:center;margin:14px 0 4px;border-block:1px solid var(--rule)}
+.bars i{display:block;background:var(--ink);justify-self:stretch;transition:height .08s linear}
+.small{font-size:14px;color:var(--muted)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+button{font:600 15px "IBM Plex Sans",sans-serif;min-height:44px;padding:0 16px;border:2px solid var(--ink);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input[type=range]{flex:1 1 160px;accent-color:var(--ink);min-height:44px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;margin-top:28px;border-top:2px solid var(--ink)}
+.figs div{padding:14px 14px 0 0}
+.figs b{display:block;font:700 clamp(28px,3.4vw,40px)/1.05 "Pixelify Sans",monospace}
+.figs .hit b{color:var(--acc)}
+.rows{display:grid;gap:14px;margin-top:18px}
+.row{display:grid;grid-template-columns:9em minmax(0,1fr);gap:12px;align-items:center}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr)}}
+.strip{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.strip canvas{flex:none;width:64px;height:64px;image-rendering:pixelated;background:var(--off);border:1px solid var(--rule)}
+.lab{font-weight:600}
+.lab span{display:block;font-weight:400;font-size:14px;color:var(--muted)}
+.err{font-size:13px;color:var(--acc);min-width:2.5em}
+.cell{display:grid;gap:2px;justify-items:center;flex:none}
+pre{background:var(--panel);padding:14px;border-radius:8px;font-size:14px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}
+@media(prefers-reduced-motion:reduce){.bars i{transition:none}}
+</style>
+</head>
+<body>
+
+<section class="band"><div class="wrap hero">
+  <div class="screen">
+    <canvas id="face" width="32" height="32" aria-label="Animated face decoded from the latent"></canvas>
+    <div class="now" id="now">neutral</div>
+  </div>
+  <div>
+    <h1>Every face in 16 numbers</h1>
+    <p class="lede">A small autoencoder squeezes a 32 × 32 one-bit face into 16 numbers and draws it back. The face on the left is not a sprite sheet: each frame is a point in that 16-number space, decoded live from the bars below. That is the signal a face head on a language model will emit, one point per token.</p>
+    <div class="bars" id="bars" aria-hidden="true"></div>
+    <div class="small">The 16 latent numbers for the current frame, centred on zero.</div>
+    <div class="ctl">
+      <button id="play" aria-pressed="true">Pause</button>
+      <input id="scrub" type="range" min="0" value="0" aria-label="Frame">
+    </div>
+  </div>
+</div>
+<div class="wrap"><div class="figs" id="figs"></div></div>
+</section>
+
+<section class="band"><div class="wrap">
+  <h2>Straight lines between expressions</h2>
+  <p>Each row walks a straight line through the latent from one keyframe to another in nine steps. In one-bit pixel space the only way between two faces is a hard cut; through the latent the features move, open and bend instead.</p>
+  <div class="rows" id="interps"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>The vocabulary, and what comes back</h2>
+  <p>Twenty-three expressions at four intensities, plus neutral. Switch to decoded to see the autoencoder's reconstruction; any pixel it gets wrong is marked in red.</p>
+  <div class="ctl">
+    <button id="showOrig" aria-pressed="true">Original</button>
+    <button id="showDec" aria-pressed="false">Decoded</button>
+  </div>
+  <div class="rows" id="vocab"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>One number at a time</h2>
+  <p>Starting from neutral, each row moves a single latent number from −2.5 to +2.5 of its spread across the vocabulary, holding the other fifteen still. Nothing forced these axes to mean anything; where a row reads as one change (brows, mouth curve, eyes), the latent has found a direction a person would name.</p>
+  <div class="rows" id="axes"></div>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+  <div>
+    <h2>How it was made</h2>
+    <p><b>Grid.</b> 32 × 32, the size of a classic Mac icon. The earlier experiments used 16 × 10, which holds eyes and a mouth but not brows, lids or intensity; most of the vocabulary above is brows and lids.</p>
+    <p><b>Faces.</b> Drawn by code from 26 knobs (eye openness, lid tilt, brow slope, mouth curve, teeth, tears and so on). Each expression is an anchor in that knob space, and intensity is the line from neutral to the anchor. Training uses 40,000 faces from around the keyframes: blends of two expressions, random glances and blinks.</p>
+    <p><b>Model.</b> A convolutional VAE with a light KL term, so the space between faces is filled, plus a tiny readout that predicts the knobs from the latent. Trained on a laptop-class CPU.</p>
+  </div>
+  <div>
+    <h2>Run it again</h2>
+<pre>uv sync --group face
+python -m bitmap_face.face32.vocab
+python -m bitmap_face.face32.train
+python -m bitmap_face.face32.preview</pre>
+    <p class="small">Every face here is decoded in Python and stored on the page as hex rows; the page runs no model.</p>
+  </div>
+</div></section>
+
+<script>
+{
+const D = /*DATA*/null;
+const css = getComputedStyle(document.documentElement);
+const col = n => css.getPropertyValue(n).trim() || '#000';
+let PX, OFF, ACC;
+function colours(){ const s = getComputedStyle(document.body); PX = col('--px'); OFF = col('--off'); ACC = col('--acc'); if(PX.startsWith('light-dark')){ PX = s.color; OFF = s.backgroundColor; } }
+colours();
+
+function bitsOf(hex){ return hex.map(r => { const v = parseInt(r, 16) >>> 0; const out = []; for(let x = 31; x >= 0; x--) out.push((v >>> x) & 1); return out; }); }
+function paint(cv, hex, against){
+  const g = cv.getContext('2d'); const b = bitsOf(hex); const o = against ? bitsOf(against) : null;
+  g.fillStyle = OFF; g.fillRect(0, 0, 32, 32);
+  for(let y = 0; y < 32; y++) for(let x = 0; x < 32; x++){
+    const on = b[y][x], wrong = o && o[y][x] !== on;
+    if(wrong){ g.fillStyle = ACC; g.fillRect(x, y, 1, 1); }
+    else if(on){ g.fillStyle = PX; g.fillRect(x, y, 1, 1); }
+  }
+}
+function canvas(label){ const c = document.createElement('canvas'); c.width = c.height = 32; if(label) c.setAttribute('aria-label', label); return c; }
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// key figures
+const m = D.metrics;
+const figs = [
+  ['16', 'numbers per face, down from 1,024 pixels'],
+  [m.keyframes.pixel_errors.toFixed(2), 'wrong pixels per keyframe, of 1,024', true],
+  [Math.round(m.keyframes.exact * 100) + '%', 'keyframes rebuilt pixel-perfect'],
+  [Math.round(m.decoder_parameters / 1000) + 'k', 'decoder parameters'],
+  [Math.round(m.seconds / 60) + ' min', 'to train on 4 CPU cores'],
+];
+document.getElementById('figs').innerHTML = figs.map(([v, t, hit]) => `<div class="${hit ? 'hit' : ''}"><b>${esc(v)}</b><span class="small">${esc(t)}</span></div>`).join('');
+
+// playback
+const face = document.getElementById('face'), now = document.getElementById('now');
+const bars = document.getElementById('bars'), scrub = document.getElementById('scrub'), play = document.getElementById('play');
+bars.innerHTML = Array.from({length: 16}, () => '<i></i>').join('');
+const barEls = [...bars.children];
+const zmax = Math.max(...D.play.flatMap(f => f.z.map(Math.abs))) || 1;
+scrub.max = D.play.length - 1;
+let i = 0, running = !matchMedia('(prefers-reduced-motion: reduce)').matches, timer = null;
+function show(k){
+  const f = D.play[k]; paint(face, f.hex); now.textContent = f.label;
+  f.z.forEach((v, j) => { const h = Math.abs(v) / zmax * 46; const e = barEls[j]; e.style.height = Math.max(h, 1) + 'px'; e.style.transform = `translateY(${v >= 0 ? -h / 2 : h / 2}px)`; });
+  scrub.value = k;
+}
+function tick(){ i = (i + 1) % D.play.length; show(i); }
+function setRun(r){ running = r; play.setAttribute('aria-pressed', r); play.textContent = r ? 'Pause' : 'Play'; clearInterval(timer); if(r) timer = setInterval(tick, 1000 / D.fps); }
+play.addEventListener('click', () => setRun(!running));
+scrub.addEventListener('input', () => { setRun(false); i = +scrub.value; show(i); });
+show(0); setRun(running);
+
+// interpolations
+const ip = document.getElementById('interps');
+D.interps.forEach(r => {
+  const row = document.createElement('div'); row.className = 'row';
+  row.innerHTML = `<div class="lab">${esc(r.a)} → ${esc(r.b)}</div>`;
+  const s = document.createElement('div'); s.className = 'strip';
+  r.frames.forEach((h, k) => { const c = canvas(`${r.a} to ${r.b}, step ${k + 1}`); paint(c, h); s.appendChild(c); });
+  row.appendChild(s); ip.appendChild(row);
+});
+
+// vocabulary
+const vb = document.getElementById('vocab');
+const groups = [['neutral', 'the resting face', D.vocab.filter(v => v.label === 'neutral')]].concat(
+  D.emotions.map(e => [e.name, e.desc, D.vocab.filter(v => v.label === e.name)]));
+const vcells = [];
+groups.forEach(([name, desc, items]) => {
+  const row = document.createElement('div'); row.className = 'row';
+  row.innerHTML = `<div class="lab">${esc(name)}<span>${esc(desc)}</span></div>`;
+  const s = document.createElement('div'); s.className = 'strip';
+  items.forEach(v => {
+    const cell = document.createElement('div'); cell.className = 'cell';
+    const c = canvas(`${v.label} at intensity ${v.k}`);
+    const ob = bitsOf(v.orig).flat(), db = bitsOf(v.dec).flat(); const errs = ob.reduce((n, b, k) => n + (b !== db[k]), 0);
+    const e = document.createElement('span'); e.className = 'err small';
+    cell.append(c, e); s.appendChild(cell); vcells.push({c, v, e, errs});
+  });
+  row.appendChild(s); vb.appendChild(row);
+});
+function vocabMode(dec){
+  document.getElementById('showOrig').setAttribute('aria-pressed', !dec);
+  document.getElementById('showDec').setAttribute('aria-pressed', dec);
+  vcells.forEach(({c, v, e, errs}) => { if(dec){ paint(c, v.dec, v.orig); e.textContent = errs ? errs + ' px' : '✓'; } else { paint(c, v.orig); e.textContent = v.k ? 'at ' + v.k : ''; } });
+}
+document.getElementById('showOrig').addEventListener('click', () => vocabMode(false));
+document.getElementById('showDec').addEventListener('click', () => vocabMode(true));
+vocabMode(false);
+
+// axes
+const ax = document.getElementById('axes');
+D.axes.forEach(a => {
+  const row = document.createElement('div'); row.className = 'row';
+  row.innerHTML = `<div class="lab">Number ${a.dim + 1}<span>spread ${a.spread}</span></div>`;
+  const s = document.createElement('div'); s.className = 'strip';
+  a.frames.forEach((h, k) => { const c = canvas(`latent ${a.dim + 1}, step ${k + 1}`); paint(c, h); s.appendChild(c); });
+  row.appendChild(s); ax.appendChild(row);
+});
+}
+</script>
+</body>
+</html>
