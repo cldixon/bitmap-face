@@ -19,7 +19,7 @@ build-backend = "hatchling.build"
 # Templates are data, and the CLI is installed as a tool -- they have to travel
 # with the package or a `uv tool install` copy renders nothing.
 packages = ["bitmap_face"]
-artifacts = ["bitmap_face/templates/*.md"]
+artifacts = ["bitmap_face/templates/*.md", "bitmap_face/express/templates/*.md"]
 
 [project.scripts]
 bitface = "bitmap_face.cli:app"
