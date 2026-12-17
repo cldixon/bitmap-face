@@ -40,3 +40,7 @@ face = [
     "numpy>=2",
     "torch>=2.5",
 ]
+express = [
+    "numpy>=2",
+    "scikit-learn>=1.5",
+]
