@@ -150,6 +150,7 @@ python -m bitmap_face.face32.preview      # data/face32/preview.html
 interpolations, every keyframe beside its reconstruction, and each latent
 dimension swept on its own.
 
+<<<<<<< HEAD
 ## Labels and a text baseline
 
 `bitmap_face/express/` is the layer between the faces and a model that chooses
@@ -197,6 +198,66 @@ python -m bitmap_face.express.data        # fetch GoEmotions into data/express/c
 python -m bitmap_face.express.baseline    # CPU, ~6 min; rewrites data/express/baseline.json
 ```
 
+=======
+## A live face in the browser
+
+`web/face32/` is the runtime: anything that can name an expression can drive a
+face, and the decoder runs in the tab.
+
+```
+weights, intensity  --knobs_for-->  26 knobs  --mapper-->  16 numbers  --decoder-->  32 x 32 bits
+```
+
+**Mixing happens in knob space.** A face head will predict an expression
+mixture and an intensity, and "half way to happy" is only a real half-strength
+face where intensity was defined: on the committed checkpoint the latent
+midpoint between neutral and an anchor decodes about 23 pixels away from it.
+`targets.py` blends the named anchors (`knobs_for`) and a small MLP (`Mapper`)
+turns the 26 knobs into the latent without drawing anything. A linear map is
+not enough (R^2 0.76), so the mapper sees each knob together with a few sines
+and cosines of it and a flag for the 0.5 line the renderer's switches flip at.
+The latent stays the wire format: a server can send 16 numbers a frame, or a
+mixture and let the page do the rest.
+
+**Blinks, glances and easing are the player's**, not the model's.
+`player.js` eases between targets along knob space, blinks every few seconds,
+and glances about while a face is held. A target sent as a latent is shown
+exactly; overlays are applied through the latent-to-knobs readout and carried
+back as a difference.
+
+```sh
+uv sync --group face
+python -m bitmap_face.face32.targets       # train the mapper: ~5 min on 4 shared cores
+python -m bitmap_face.face32.export_web    # data/face32/decoder.{bin,json} + test fixture
+bun run panel                              # then http://localhost:4400/face32/
+bun test web/face32                        # JS decoder against Python, no server needed
+```
+
+Any static server at the repo root works too (`python -m http.server`, then
+`/web/face32/`). The page has a slider per expression, an intensity slider, and
+a typed timeline -- rows of `expression, intensity, seconds`, where an
+expression can be a mixture such as `thinking:2 + worried:1`.
+
+Measured on the committed files (`data/face32/mapper_metrics.json`, and the
+tests print the rest):
+
+| | |
+| --- | --- |
+| JS decode vs Python, 93 keyframes | identical, every pixel |
+| JS decode vs Python, 200 random latents | 204,799 of 204,800 pixels (float16 weights) |
+| JS decode time | about 1 ms a frame (WebAssembly SIMD); 6.6 ms in the plain-JS fallback |
+| `decoder.bin` | 1.42 MB, float16 |
+| knobs -> mapper -> decoder vs the true render | 2.61 wrong pixels a face, 2,000 held-out mixtures |
+| ... the same faces through the encoder instead | 0.71 (the floor the autoencoder sets) |
+
+The decoder is written twice in `decoder.js`: a WebAssembly SIMD kernel
+(`kernel.wat`, a kilobyte, committed as base64) and plain loops that do the
+same float32 arithmetic in the same order. They agree to the last bit, so the
+fallback is also the reference. The mapper is only trusted near the vocabulary:
+knobs drawn uniformly at random are faces the autoencoder never saw and cannot
+draw from any latent (about 51 wrong pixels through its own encoder).
+
+>>>>>>> origin/main
 ## Layout
 
 ```
@@ -212,7 +273,11 @@ bitmap_face/run.py          the experiment
 bitmap_face/export.py       run records -> a compact index
 web/                        the control panel: vanilla JS, no dependencies
 bitmap_face/face32/         32 x 32 vocabulary, autoencoder, preview (see above)
+<<<<<<< HEAD
 bitmap_face/express/        teaching labels, GoEmotions, text baseline, teacher prompt (see above)
+=======
+web/face32/                 the live face: JS decoder, player, demo page (see above)
+>>>>>>> origin/main
 tests/                      the conversion is the instrument, so it is tested first
 data/runs/                  run records
 ```
