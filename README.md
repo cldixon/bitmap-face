@@ -150,55 +150,6 @@ python -m bitmap_face.face32.preview      # data/face32/preview.html
 interpolations, every keyframe beside its reconstruction, and each latent
 dimension swept on its own.
 
-<<<<<<< HEAD
-## Labels and a text baseline
-
-`bitmap_face/express/` is the layer between the faces and a model that chooses
-among them. The plan is a small head on a frozen language model that predicts,
-per token, a mixture over a short list of states plus an intensity. This is
-what it will be trained on and what it has to beat.
-
-**Teaching labels.** The 23 face32 expressions are a drawing vocabulary; as
-labels they ask a labeller to choose between two strengths of one state, treat
-a wink as a mood, and leave out the states a chat face sits in most.
-`labels.py` puts 23 teaching labels on top of them without editing them: each
-is a path through knob space, a mixture of existing anchors at each stop.
-happy/laughing, sad/crying, angry/furious and worried/afraid become `joy`,
-`sadness`, `anger` and `fear` with the strong face at the top of the intensity
-scale; `attentive`, `curious`, `amused` and `sympathetic` are new mixtures; and
-`wink` is a cue, a four-token gesture over whatever the state is.
-
-**Tracks.** `track(spans, n_tokens, lookahead)` turns labelled spans into one
-26-knob target per token. Targets run `lookahead` tokens ahead of the text, so
-the face starts toward a span exactly that many tokens before its first word,
-and a slew limit keeps every knob within 0.25 of its previous value.
-`token_targets` gives the class, intensity and cue the head itself trains on.
-
-**GoEmotions** (58k Reddit comments, Apache 2.0) is the free supervision: all
-28 of its labels map to a teaching label and a prior intensity. Six teaching
-labels have no GoEmotions source -- `attentive`, `thinking`, `pained`,
-`determined`, `bored`, `sleepy` -- and need a teacher model, which is what
-`teacher.py` is for: a prompt that asks for spans over numbered words in one
-strict JSON shape, and a parser that rejects anything else. It calls nothing.
-
-**The floor.** Hashed word and character n-grams, tf-idf, one logistic
-regression per label; official train split, scored on official dev:
-
-| Labels | Macro-F1 | Micro-F1 | Always "neutral" (macro / micro) |
-| --- | --- | --- | --- |
-| GoEmotions, 28 | 0.486 | 0.543 | 0.018 / 0.299 |
-| Teaching labels GoEmotions reaches, 17 | 0.500 | 0.580 | 0.029 / 0.304 |
-
-A probe on hidden states has to beat the second row. Per-label scores, the
-class distribution and the config are in `data/express/baseline.json`.
-
-```sh
-uv sync --group express                   # adds numpy + scikit-learn
-python -m bitmap_face.express.data        # fetch GoEmotions into data/express/cache/ (gitignored)
-python -m bitmap_face.express.baseline    # CPU, ~6 min; rewrites data/express/baseline.json
-```
-
-=======
 ## A live face in the browser
 
 `web/face32/` is the runtime: anything that can name an expression can drive a
@@ -257,7 +208,53 @@ fallback is also the reference. The mapper is only trusted near the vocabulary:
 knobs drawn uniformly at random are faces the autoencoder never saw and cannot
 draw from any latent (about 51 wrong pixels through its own encoder).
 
->>>>>>> origin/main
+## Labels and a text baseline
+
+`bitmap_face/express/` is the layer between the faces and a model that chooses
+among them. The plan is a small head on a frozen language model that predicts,
+per token, a mixture over a short list of states plus an intensity. This is
+what it will be trained on and what it has to beat.
+
+**Teaching labels.** The 23 face32 expressions are a drawing vocabulary; as
+labels they ask a labeller to choose between two strengths of one state, treat
+a wink as a mood, and leave out the states a chat face sits in most.
+`labels.py` puts 23 teaching labels on top of them without editing them: each
+is a path through knob space, a mixture of existing anchors at each stop.
+happy/laughing, sad/crying, angry/furious and worried/afraid become `joy`,
+`sadness`, `anger` and `fear` with the strong face at the top of the intensity
+scale; `attentive`, `curious`, `amused` and `sympathetic` are new mixtures; and
+`wink` is a cue, a four-token gesture over whatever the state is.
+
+**Tracks.** `track(spans, n_tokens, lookahead)` turns labelled spans into one
+26-knob target per token. Targets run `lookahead` tokens ahead of the text, so
+the face starts toward a span exactly that many tokens before its first word,
+and a slew limit keeps every knob within 0.25 of its previous value.
+`token_targets` gives the class, intensity and cue the head itself trains on.
+
+**GoEmotions** (58k Reddit comments, Apache 2.0) is the free supervision: all
+28 of its labels map to a teaching label and a prior intensity. Six teaching
+labels have no GoEmotions source -- `attentive`, `thinking`, `pained`,
+`determined`, `bored`, `sleepy` -- and need a teacher model, which is what
+`teacher.py` is for: a prompt that asks for spans over numbered words in one
+strict JSON shape, and a parser that rejects anything else. It calls nothing.
+
+**The floor.** Hashed word and character n-grams, tf-idf, one logistic
+regression per label; official train split, scored on official dev:
+
+| Labels | Macro-F1 | Micro-F1 | Always "neutral" (macro / micro) |
+| --- | --- | --- | --- |
+| GoEmotions, 28 | 0.486 | 0.543 | 0.018 / 0.299 |
+| Teaching labels GoEmotions reaches, 17 | 0.500 | 0.580 | 0.029 / 0.304 |
+
+A probe on hidden states has to beat the second row. Per-label scores, the
+class distribution and the config are in `data/express/baseline.json`.
+
+```sh
+uv sync --group express                   # adds numpy + scikit-learn
+python -m bitmap_face.express.data        # fetch GoEmotions into data/express/cache/ (gitignored)
+python -m bitmap_face.express.baseline    # CPU, ~6 min; rewrites data/express/baseline.json
+```
+
 ## Layout
 
 ```
@@ -273,11 +270,8 @@ bitmap_face/run.py          the experiment
 bitmap_face/export.py       run records -> a compact index
 web/                        the control panel: vanilla JS, no dependencies
 bitmap_face/face32/         32 x 32 vocabulary, autoencoder, preview (see above)
-<<<<<<< HEAD
 bitmap_face/express/        teaching labels, GoEmotions, text baseline, teacher prompt (see above)
-=======
 web/face32/                 the live face: JS decoder, player, demo page (see above)
->>>>>>> origin/main
 tests/                      the conversion is the instrument, so it is tested first
 data/runs/                  run records
 ```
