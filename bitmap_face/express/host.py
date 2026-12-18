@@ -180,7 +180,8 @@ class TinyHost(nn.Module):
             raise ValueError("hidden_size must be a multiple of n_heads")
         self.hidden_size, self.n_layers, self.n_heads = hidden_size, n_layers, n_heads
         self.vocab_size, self.max_len, self.seed = vocab_size, max_len, seed
-        self.name = f"tinyhost-h{hidden_size}-l{n_layers}-v{vocab_size}-s{seed}"
+        heads = "" if n_heads == 4 else f"-a{n_heads}"
+        self.name = f"tinyhost-h{hidden_size}-l{n_layers}{heads}-v{vocab_size}-s{seed}"
         # A private generator: building a host must not disturb the global seed,
         # and the weights must not depend on what was drawn before.
         g = torch.Generator().manual_seed(seed)
@@ -316,13 +317,28 @@ class HFHost:
         return torch.stack([hidden[i] for i in chosen], dim=2).cpu(), mask
 
 
+_TINY_NAME = re.compile(r"tinyhost-h(\d+)-l(\d+)(?:-a(\d+))?-v(\d+)-s(\d+)")
+
+
 def make_host(spec: str, **kwargs: Any) -> Host:
-    """`tiny`, `tiny:HIDDENxLAYERS` (e.g. `tiny:256x4`), or `hf:REPO_OR_PATH`."""
+    """
+    `tiny`, `tiny:HIDDENxLAYERS` (e.g. `tiny:256x4`), or `hf:REPO_OR_PATH`.
+
+    A host's own `name` is accepted too, so the name recorded in a cache or a
+    checkpoint is enough to build the same host again.
+    """
     if spec == "tiny":
         return TinyHost(**kwargs)
     if spec.startswith("tiny:"):
         hidden, _, depth = spec[5:].partition("x")
         return TinyHost(hidden_size=int(hidden), n_layers=int(depth or 4), **kwargs)
+    named = _TINY_NAME.fullmatch(spec)
+    if named:
+        hidden, depth, heads, vocab, seed = (int(g) if g else 4 for g in named.groups())
+        return TinyHost(hidden, depth, heads, vocab, seed=seed, **kwargs)
     if spec.startswith("hf:"):
-        return HFHost(spec[3:], **kwargs)
+        repo, _, revision = spec[3:].partition("@")
+        if revision:
+            kwargs.setdefault("revision", revision)
+        return HFHost(repo, **kwargs)
     raise ValueError(f"unknown host {spec!r}; expected tiny, tiny:HxL or hf:REPO")

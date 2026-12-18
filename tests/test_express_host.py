@@ -115,6 +115,11 @@ def test_make_host() -> None:
     assert isinstance(host, TinyHost) and (host.hidden_size, host.n_layers) == (64, 2)
     with pytest.raises(ValueError):
         make_host("gpt")
+    for original in (host, TinyHost(hidden_size=32, n_layers=1, n_heads=2, vocab_size=500, seed=9)):
+        again = make_host(original.name)
+        assert isinstance(again, TinyHost) and again.name == original.name
+        ids = [[1, 2, 3, 4]]
+        assert torch.equal(again.forward(ids, [-1])[0], original.forward(ids, [-1])[0])
 
 
 # -- HFHost, against a model built here -----------------------------------------

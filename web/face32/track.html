@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>face32 track</title>
+<style>
+/* The same ink-and-paper as index.html; this page only adds the text column. */
+:root { --ink: #000; --paper: #fff;
+        --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { :root { --ink: #fff; --paper: #000; } }
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); }
+body { margin: 0; padding: 1.5rem; font: 12px/1.5 var(--mono); }
+h1 { font-size: 12px; font-weight: 700; margin: 0 0 1.25rem; letter-spacing: 0.06em; }
+h1 span { font-weight: 400; }
+main { display: flex; flex-wrap: wrap; gap: 2rem; align-items: flex-start; }
+section { border: 1px solid var(--ink); padding: 0.9rem 1rem 1rem; }
+h2 { font-size: 12px; font-weight: 700; margin: -0.9rem -1rem 0.9rem; padding: 0.25rem 1rem;
+     border-bottom: 1px solid var(--ink); }
+.stage { display: flex; flex-direction: column; gap: 0.75rem; padding: 0; border: 0;
+         width: min-content; }
+.screen { border: 1px solid var(--ink); padding: 16px; width: max-content; line-height: 0; }
+canvas { display: block; image-rendering: pixelated; }
+.status { margin: 0; min-height: 4.5em; white-space: pre-line; }
+.side { display: flex; flex-direction: column; gap: 1.25rem; flex: 1 1 26rem; max-width: 46rem; }
+.row { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: center; }
+#text { margin: 0; font-size: 15px; line-height: 1.9; min-height: 6em; overflow-wrap: anywhere;
+        white-space: pre-wrap; }
+/* Three states a token can be in, told apart without colour or grey. */
+#text span { border-bottom: 2px solid transparent; }
+#text .later { opacity: 0.55; }
+#text .now { background: var(--ink); color: var(--paper); }
+#text .labelled { border-bottom-color: var(--ink); }
+.note { margin: 0.75rem 0 0; max-width: 60ch; }
+button, select { font: inherit; color: inherit; background: var(--paper);
+                 border: 1px solid var(--ink); border-radius: 0; }
+button { padding: 0.2rem 0.8rem; cursor: pointer; }
+button:hover, button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 1px dotted var(--ink);
+                 outline-offset: 2px; }
+select { padding: 0.15rem 0.4rem; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 9rem; height: 14px;
+                    margin: 0; background: transparent; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 1px; background: var(--ink); }
+input[type=range]::-moz-range-track { height: 1px; background: var(--ink); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 7px; height: 13px;
+                    margin-top: -6px; background: var(--ink); border: 0; border-radius: 0; }
+input[type=range]::-moz-range-thumb { width: 7px; height: 13px; background: var(--ink);
+                    border: 0; border-radius: 0; }
+label.check { display: inline-flex; align-items: center; gap: 0.4rem; }
+.error { margin: 0.5rem 0 0; min-height: 1.5em; }
+.error:not(:empty)::before { content: "! "; }
+a { color: inherit; }
+</style>
+</head>
+<body>
+<h1>face32 track <span>&mdash; a text, one token at a time, and the face a head chose for each</span></h1>
+<main>
+  <section class="stage">
+    <div class="screen"><canvas id="face" width="32" height="32" role="img" aria-label="The face for the current token"></canvas></div>
+    <p id="status" class="status" aria-live="polite">loading&hellip;</p>
+  </section>
+
+  <div class="side">
+    <section>
+      <h2>text</h2>
+      <div class="row" style="margin-bottom: 0.9rem">
+        <label class="check">track <select id="pick" aria-label="Track"></select></label>
+        <button id="play" type="button" aria-pressed="false">play</button>
+        <label class="check">ms a token
+          <input id="speed" type="range" min="60" max="600" step="10" value="220">
+          <output id="speed-out">220</output></label>
+        <label class="check"><input id="loop" type="checkbox" checked>loop</label>
+      </div>
+      <p id="text" aria-label="The text; the highlighted token is the one being read"></p>
+      <p class="hint">underlined: the labelled span, where a track carries one. The face is supposed to turn before the underline starts.</p>
+      <p id="note" class="note"></p>
+      <p id="error" class="error" role="alert"></p>
+    </section>
+    <p class="hint">Tracks are written by <code>python -m bitmap_face.express.demo</code>. <a href="./">the mixture sliders</a></p>
+  </div>
+</main>
+
+<script type="module">
+/*
+ * Plays a per-token track through the existing FacePlayer. Nothing here knows
+ * about models: a track is knobs per token, and each token's knobs are handed
+ * to player.setKnobs as its target, eased over one token's duration.
+ *
+ * Everything from the track file is written with textContent -- it is data.
+ */
+import { Face32 } from "./decoder.js";
+import { FacePlayer, mount } from "./player.js";
+
+const $ = (id) => document.getElementById(id);
+const status = $("status");
+const DATA = new URL("../../data/face32/", import.meta.url).href;
+const TRACKS = new URL("./tracks/", import.meta.url).href;
+
+let face;
+try {
+  face = await Face32.load(DATA);
+} catch (err) {
+  status.textContent =
+    `could not load the decoder (${err.message}).\n` +
+    "run: python -m bitmap_face.face32.export_web\nthen serve this page over http.";
+  throw err;
+}
+// The track is the only thing moving the face: glances would be read as its doing.
+const player = new FacePlayer(face, { idle: false });
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const view = mount(player, $("face"), { scale: 10, on: css("--ink"), off: css("--paper") });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () =>
+  view.colours(css("--ink"), css("--paper")));
+
+const pick = $("pick");
+const play = $("play");
+const speed = $("speed");
+let track = null;
+let spans = [];
+let at = -1;
+let timer = null;
+
+function fail(message) {
+  $("error").textContent = message;
+}
+
+/** Throws on anything that is not a track this page can play. */
+function check(t) {
+  if (t?.kind !== "face32-track" || !Array.isArray(t.frames) || !Array.isArray(t.tokens)) {
+    throw new Error("not a face32 track");
+  }
+  if (t.frames.length !== t.tokens.length || !t.frames.length) {
+    throw new Error("a track needs one frame per token");
+  }
+  for (const f of t.frames) {
+    if (!Array.isArray(f.knobs) || f.knobs.length !== face.knobCount ||
+        !f.knobs.every(Number.isFinite)) {
+      throw new Error(`every frame needs ${face.knobCount} knobs`);
+    }
+  }
+  return t;
+}
+
+function layout() {
+  const box = $("text");
+  box.replaceChildren();
+  spans = [];
+  const labelled = new Set();
+  for (const s of track.spans ?? []) for (let i = s.start; i < s.end; i++) labelled.add(i);
+  let cursor = 0;
+  track.tokens.forEach((tok, i) => {
+    if (tok.start > cursor) box.append(track.text.slice(cursor, tok.start));
+    const span = document.createElement("span");
+    span.textContent = track.text.slice(tok.start, tok.end);
+    span.className = "later";
+    if (labelled.has(i)) span.classList.add("labelled");
+    box.append(span);
+    spans.push(span);
+    cursor = tok.end;
+  });
+}
+
+function show(i) {
+  at = i;
+  spans.forEach((span, j) => {
+    span.classList.toggle("later", j > i);
+    span.classList.toggle("now", j === i);
+  });
+  if (i < 0) {
+    player.setKnobs(face.knobsFor({}, 0), { duration: 200 });
+    status.textContent = `${track.frames.length} tokens. ${track.host ?? ""}`;
+    return;
+  }
+  const f = track.frames[i];
+  player.setKnobs(f.knobs, { duration: Number(speed.value), holdGaze: true });
+  const said = f.label === undefined ? "" :
+    `${f.label} ${f.p ?? ""}  intensity ${f.intensity ?? ""}${f.cue ? `  cue: ${f.cue}` : ""}`;
+  const lead = track.lookahead ? `\nlooking ${track.lookahead} tokens ahead` : "";
+  status.textContent = `token ${i + 1} of ${track.frames.length}\n${said}${lead}`;
+}
+
+function halt() {
+  clearTimeout(timer);
+  timer = null;
+  play.setAttribute("aria-pressed", "false");
+  play.textContent = "play";
+}
+
+function tick() {
+  let next = at + 1;
+  if (next >= track.frames.length) {
+    if (!$("loop").checked) return halt();
+    next = -1; // a beat of rest between passes
+  }
+  show(next);
+  timer = setTimeout(tick, Number(speed.value) * (next < 0 ? 4 : 1));
+}
+
+play.addEventListener("click", () => {
+  if (timer !== null) return halt();
+  if (!track) return;
+  if (at >= track.frames.length - 1) show(-1);
+  play.setAttribute("aria-pressed", "true");
+  play.textContent = "stop";
+  tick();
+});
+speed.addEventListener("input", () => ($("speed-out").textContent = speed.value));
+
+async function load(name) {
+  halt();
+  fail("");
+  if (!/^[\w.-]+$/.test(name)) return fail("bad track name");
+  try {
+    const response = await fetch(`${TRACKS}${name}.json`, { cache: "no-store" });
+    if (!response.ok) throw new Error(`${name}.json: ${response.status}`);
+    track = check(await response.json());
+  } catch (err) {
+    track = null;
+    return fail(`could not load the track (${err.message})`);
+  }
+  if (Number.isFinite(track.ms_per_token)) {
+    speed.value = String(track.ms_per_token);
+    $("speed-out").textContent = speed.value;
+  }
+  $("note").textContent = track.note ?? "";
+  layout();
+  show(-1);
+}
+
+try {
+  const names = await (await fetch(`${TRACKS}index.json`, { cache: "no-store" })).json();
+  for (const name of names) pick.append(new Option(name, name));
+  pick.addEventListener("change", () => load(pick.value));
+  const asked = new URLSearchParams(location.search).get("track");
+  if (asked && names.includes(asked)) pick.value = asked;
+  if (names.length) await load(pick.value);
+  else status.textContent = "no tracks yet.\nrun: python -m bitmap_face.express.demo --planted --out web/face32/tracks/planted.json";
+} catch (err) {
+  status.textContent = "no tracks yet.\nrun: python -m bitmap_face.express.demo --planted --out web/face32/tracks/planted.json";
+}
+</script>
+</body>
+</html>

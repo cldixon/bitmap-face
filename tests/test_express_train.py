@@ -337,3 +337,46 @@ def test_comment_scoring_follows_the_baseline_convention(tmp_path) -> None:
     assert last["micro_f1"] > 0.93
     assert set(last["per_label"]) == set(labels.REACHABLE_LABELS)
     assert last["per_label"]["joy"]["f1"] > 0.9
+
+
+# -- the Modal app's plain-Python half ------------------------------------------------
+
+
+def test_modal_app_imports_without_modal_and_its_steps_run_with_a_tiny_host(tmp_path) -> None:
+    """
+    modal_app.py cannot be run here (no Modal). This runs the two functions its
+    remote steps call, with a TinyHost standing in for the Hugging Face model --
+    so the wiring from plan -> cache -> train -> result.json is real, and only
+    the Modal decorators and the model download are untested.
+    """
+    from bitmap_face.express import modal_app
+
+    assert modal_app.parse_layers("9,19, 28") == [9, 19, 28]
+    assert modal_app.parse_layers("") is None and modal_app.parse_layers(None) is None
+    where = modal_app.plan("Org/Some-Model", layers="1,2", reduce=16, limit=300, root=str(tmp_path))
+    assert where["name"] == "Org_Some-Model-L1_2-r16"
+    assert where["train"].endswith("states/Org_Some-Model-L1_2-r16/train-300")
+
+    cached = data_cache()
+    if cached is None:
+        pytest.skip("GoEmotions is not cached; run `python -m bitmap_face.express.data`")
+    where["goemotions"] = str(cached)
+    metas = modal_app._run_cache("tiny:32x2", where, layers="1,2", reduce=16, limit=300)
+    assert metas["train"]["n_examples"] == 300 and metas["dev"]["n_examples"] == 5426
+    assert metas["train"]["width"] == 16 and metas["train"]["layers"] == [1, 2]
+    result = modal_app._run_train(where, epochs=1, device="cpu", width=64, proj=32)
+    assert (tmp_path / "runs" / where["name"] / "head.pt").exists()
+    written = json.loads((tmp_path / "runs" / where["name"] / "result.json").read_text())
+    assert written["dev_comments"]["n_labels"] == 17
+    assert written["dev_comments"]["macro_f1"] == result["dev_comments"]["macro_f1"]
+    assert written["reduce"] == [16, 0] and written["head"]["parameters"] < 2_000_000
+
+
+def data_cache():
+    """The directory GoEmotions is cached under (its parent), or None if it is not there."""
+    from bitmap_face.express import data
+
+    try:
+        return data.fetch(download=False).parent
+    except data.DataError:
+        return None

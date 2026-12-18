@@ -218,6 +218,23 @@ def _mapper() -> Any:
     return _MAPPER
 
 
+def to_knobs(
+    out: HeadOutput, *, max_step: float | None = DEFAULT_MAX_STEP
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """One text's outputs as (mixture, intensity, cue index, knobs); no mapper needed."""
+    if out.label_logits.dim() != 2:
+        raise ValueError("one text at a time: label_logits of shape (T, n_labels)")
+    mixture = _numpy(out.mixture).astype(np.float64)
+    intensity = _numpy(out.intensity).astype(np.float64)
+    cue = _numpy(out.cue_logits).argmax(-1)
+    knobs = np.zeros((len(mixture), 26), dtype=np.float32)
+    for t in range(len(mixture)):
+        knobs[t] = raw_knobs(mixture[t], intensity[t], int(cue[t]))
+    if max_step is not None:
+        knobs = smooth(knobs, max_step)
+    return mixture.astype(np.float32), intensity.astype(np.float32), cue.astype(np.int64), knobs
+
+
 def to_face(
     out: HeadOutput, *, max_step: float | None = DEFAULT_MAX_STEP, mapper: Any = None
 ) -> FaceTrack:
@@ -229,23 +246,8 @@ def to_face(
     instead of in one. None turns it off: each row is then exactly what the
     head said.
     """
-    if out.label_logits.dim() != 2:
-        raise ValueError("to_face takes one text: label_logits of shape (T, n_labels)")
-    mixture = _numpy(out.mixture).astype(np.float64)
-    intensity = _numpy(out.intensity).astype(np.float64)
-    cue = _numpy(out.cue_logits).argmax(-1)
-    knobs = np.zeros((len(mixture), 26), dtype=np.float32)
-    for t in range(len(mixture)):
-        knobs[t] = raw_knobs(mixture[t], intensity[t], int(cue[t]))
-    if max_step is not None:
-        knobs = smooth(knobs, max_step)
-    return FaceTrack(
-        mixture.astype(np.float32),
-        intensity.astype(np.float32),
-        cue.astype(np.int64),
-        knobs,
-        latents(knobs, mapper),
-    )
+    mixture, intensity, cue, knobs = to_knobs(out, max_step=max_step)
+    return FaceTrack(mixture, intensity, cue, knobs, latents(knobs, mapper))
 
 
 class FaceStream:

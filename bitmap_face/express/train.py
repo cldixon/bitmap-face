@@ -55,7 +55,7 @@ from bitmap_face.express.head import (
     HeadConfig,
     HeadOutput,
     save_head,
-    to_face,
+    to_knobs,
 )
 from bitmap_face.express.host import make_host
 from bitmap_face.express.labels import (
@@ -97,6 +97,9 @@ class TrainConfig:
     holdout: float = 0.1
     seed: int = 0
     threads: int = 4
+    #: "cpu", "cuda", or "auto" (cuda if there is one). The head is small enough
+    #: that a CPU is fine; only CPU has been run.
+    device: str = "cpu"
 
 
 # -- targets ----------------------------------------------------------------------
@@ -216,6 +219,20 @@ def losses(
 # -- training ---------------------------------------------------------------------
 
 
+def _device(name: str) -> torch.device:
+    if name == "auto":
+        name = "cuda" if torch.cuda.is_available() else "cpu"
+    return torch.device(name)
+
+
+def _to(batch: dict[str, torch.Tensor], device: torch.device) -> dict[str, torch.Tensor]:
+    return batch if device.type == "cpu" else {k: v.to(device) for k, v in batch.items()}
+
+
+def _where(head: FaceHead) -> torch.device:
+    return head.mix.device
+
+
 def _split(n: int, holdout: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
     order = np.random.default_rng(seed).permutation(n)
     held = max(1, round(holdout * n)) if holdout > 0 else 0
@@ -240,7 +257,7 @@ def mean_loss(head: FaceHead, d: TokenData, rows: np.ndarray, cfg: TrainConfig) 
     head.eval()
     total, count = 0.0, 0
     for start in range(0, len(rows), 256):
-        batch = batch_of(d, rows[start : start + 256].tolist())
+        batch = _to(batch_of(d, rows[start : start + 256].tolist()), _where(head))
         out, _ = head(batch["states"])
         n = int(batch["mask"].sum())
         total += float(losses(out, batch, cfg)["loss"]) * n
@@ -274,7 +291,11 @@ def fit(
             dropout=cfg.dropout,
         )
     )
+    device = _device(cfg.device)
+    head.to(device)
     class_weight = _class_weight(d, rows, cfg.class_balance)
+    if class_weight is not None:
+        class_weight = class_weight.to(device)
     opt = torch.optim.AdamW(head.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     steps = max(1, cfg.epochs * -(-len(rows) // cfg.batch_size))
     warm = max(1, round(cfg.warmup * steps))
@@ -296,7 +317,7 @@ def fit(
         running: dict[str, float] = {}
         n_batches = 0
         for start in range(0, len(order), cfg.batch_size):
-            batch = batch_of(d, order[start : start + cfg.batch_size].tolist())
+            batch = _to(batch_of(d, order[start : start + cfg.batch_size].tolist()), device)
             out, _ = head(batch["states"])
             parts = losses(out, batch, cfg, class_weight)
             opt.zero_grad(set_to_none=True)
@@ -326,7 +347,7 @@ def fit(
             say("  " + "  ".join(f"{k} {v}" for k, v in entry.items()))
     if best is not None:
         head.load_state_dict(best[1])
-    head.eval()
+    head.cpu().eval()
     return head, {
         "epochs": log,
         "train_rows": rows,
@@ -349,9 +370,9 @@ def predict(
     found: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
     for start in range(0, len(rows), 256):
         chunk = rows[start : start + 256]
-        batch = batch_of(d, chunk)
+        batch = _to(batch_of(d, chunk), _where(head))
         out, _ = head(batch["states"])
-        mixture, intensity, cue = out.mixture.numpy(), out.intensity.numpy(), out.cue.numpy()
+        mixture, intensity, cue = (x.cpu().numpy() for x in (out.mixture, out.intensity, out.cue))
         for r, i in enumerate(chunk):
             n = int(index[i + 1] - index[i])
             found.append((mixture[r, :n], intensity[r, :n], cue[r, :n]))
@@ -400,13 +421,13 @@ def token_metrics(
         flicker_n += int(steady[1:].sum())
         spans = d.cache.spans_of(i)
         if spans is not None and len(knob_err) < knob_texts:
-            drawn = to_face(
+            drawn = to_knobs(
                 HeadOutput(
                     torch.from_numpy(np.log(mixture + 1e-9)),
                     torch.from_numpy(intensity),
                     torch.from_numpy(np.log(cue + 1e-9)),
                 )
-            ).knobs
+            )[3]
             knob_err.append(float(np.abs(drawn - track(spans, b - a, d.lookahead)).mean()))
     result = {
         "texts": len(rows),
@@ -544,10 +565,16 @@ def run_cached(
     cfg: TrainConfig,
     *,
     save: Path | None = None,
+    in_memory: bool = True,
     say: Callable[[str], None] | None = _say,
 ) -> tuple[FaceHead, dict]:
-    """Train on one cache, score on another. Works for span caches and comment caches."""
-    source, held_out = StateCache(train_dir, in_memory=True), StateCache(dev_dir, in_memory=True)
+    """
+    Train on one cache, score on another. Works for span caches and comment caches.
+
+    `in_memory=False` leaves the states memory-mapped, for a cache larger than RAM.
+    """
+    source = StateCache(train_dir, in_memory=in_memory)
+    held_out = StateCache(dev_dir, in_memory=in_memory)
     for key in ("host", "layers", "width", "reduce"):
         if source.meta[key] != held_out.meta[key]:
             raise ValueError(f"the two caches differ in {key!r}; they are not the same features")
@@ -673,6 +700,9 @@ def run_goemotions(
             )
     head, result = run_cached(dirs["train"], dirs["dev"], cfg, save=save, say=say)
     train_meta = StateCache(dirs["train"]).meta
+    # Build times come from the caches' own records, so a run that found them
+    # already built still reports what they cost.
+    cache_seconds = {split: StateCache(dirs[split]).meta["seconds"] for split in dirs}
     result = {
         "task": "GoEmotions, comment-level labels broadcast to every token; "
         "head trained on 90% of official train, scored on official dev",
@@ -683,9 +713,30 @@ def run_goemotions(
         },
         **result,
         "baseline": _baseline_numbers(),
+        "reading": READING_RANDOM_HOST if host.startswith("tiny") else READING_PROTOCOL,
         "seconds": round(time.time() - started, 1),
     }
     return head, result
+
+
+READING_PROTOCOL = (
+    "Scored like baseline.py (multi-label macro/micro-F1 over the 17 reachable teaching "
+    "labels, one shared threshold chosen on a slice held out of train, official dev used "
+    "only for the final score), with three differences: the head trains on 90% of train "
+    "and is not refitted on all of it; its output is one softmax mixture rather than an "
+    "independent probability per label; and it is trained per token on the comment's "
+    "labels, so early tokens are asked for labels they cannot know yet."
+)
+READING_RANDOM_HOST = (
+    "The host here has random weights. Its hidden states record which tokens went by, "
+    "not what they mean, so the head is a recurrent classifier over hashed word "
+    "identities seen through a random network. Beating always-neutral by a wide margin "
+    "shows the pipeline works end to end: tokenizer offsets, float16 cache, targets, "
+    "training, and scoring by the baseline's convention. Falling short of the n-gram "
+    "baseline is expected and says nothing about the idea being tested, which is that a "
+    "trained language model's hidden states carry more than the surface of the text. "
+    "That needs a real host. " + READING_PROTOCOL
+)
 
 
 def summary(result: dict) -> str:
