@@ -10,7 +10,14 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from bitmap_face.express import demo, labels
-from bitmap_face.express.head import FaceHead, HeadConfig, HeadOutput, save_head, to_face
+from bitmap_face.express.head import (
+    FaceHead,
+    HeadConfig,
+    HeadOutput,
+    latents,
+    save_head,
+    to_face,
+)
 from bitmap_face.express.host import TinyHost
 from bitmap_face.face32.parts import NAMES as KNOB_NAMES
 from bitmap_face.face32.parts import SIGNED
@@ -52,7 +59,10 @@ def test_the_streamed_track_equals_the_batch_one() -> None:
         out, _ = head(states)
     batch = to_face(HeadOutput(out.label_logits[0], out.intensity[0], out.cue_logits[0]))
     assert np.allclose([f["knobs"] for f in result["frames"]], batch.knobs, atol=2e-4)
-    assert np.allclose([f["latent"] for f in result["frames"]], batch.latent, atol=2e-3)
+    # Latents are the mapper's for the knobs as rounded into the JSON (see demo._frame),
+    # so they are compared through the same rounding.
+    written = np.array([f["knobs"] for f in result["frames"]], dtype=np.float32)
+    assert np.allclose([f["latent"] for f in result["frames"]], latents(written), atol=1e-4)
 
 
 def test_a_track_from_a_checkpoint_rebuilds_the_host_by_name(tmp_path) -> None:

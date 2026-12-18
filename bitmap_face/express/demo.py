@@ -33,7 +33,7 @@ import numpy as np
 import torch
 
 from bitmap_face.express import cache, planted, train
-from bitmap_face.express.head import FaceHead, FaceStream, load_head
+from bitmap_face.express.head import FaceHead, FaceStream, latents, load_head
 from bitmap_face.express.host import Host, make_host
 from bitmap_face.express.labels import CUE_NAMES, DEFAULT_MAX_STEP, LABELS, Span, track
 
@@ -41,11 +41,17 @@ TRACKS = cache.data.ROOT / "web" / "face32" / "tracks"
 VERSION = 1
 
 
-def _frame(knobs: np.ndarray, latent: np.ndarray, **extra) -> dict:
+def _frame(knobs: np.ndarray, **extra) -> dict:
+    """
+    One token's frame. The latent is the mapper's for the knobs *as written*:
+    eight knobs are switches at 0.5, and a knob that rounds across that line in
+    the JSON would otherwise sit beside a latent drawn from its other side.
+    """
+    written = np.round(knobs.astype(np.float64), 4).astype(np.float32)
     return {
         **extra,
-        "knobs": [round(float(v), 4) for v in knobs],
-        "latent": [round(float(v), 4) for v in latent],
+        "knobs": [round(float(v), 4) for v in written],
+        "latent": [round(float(v), 4) for v in latents(written[None])[0]],
     }
 
 
@@ -78,7 +84,7 @@ def head_track(
     cue_names = (None, *CUE_NAMES)
     frames, drawn = [], []
     for t in range(len(tokens)):
-        knobs, latent = stream.push(states[0, t])
+        knobs, _ = stream.push(states[0, t])
         out = stream.output
         assert out is not None
         mixture = out.mixture.numpy()
@@ -87,7 +93,6 @@ def head_track(
         frames.append(
             _frame(
                 knobs,
-                latent,
                 label=LABELS[top],
                 p=round(float(mixture[top]), 3),
                 intensity=round(float(out.intensity), 3),

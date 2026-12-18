@@ -49,6 +49,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 7px; 
 input[type=range]::-moz-range-thumb { width: 7px; height: 13px; background: var(--ink);
                     border: 0; border-radius: 0; }
 label.check { display: inline-flex; align-items: center; gap: 0.4rem; }
+input[type=checkbox] { -webkit-appearance: none; appearance: none; width: 11px; height: 11px;
+                       margin: 0; border: 1px solid var(--ink); background: var(--paper); }
+input[type=checkbox]:checked { background: var(--ink); box-shadow: inset 0 0 0 2px var(--paper); }
 .error { margin: 0.5rem 0 0; min-height: 1.5em; }
 .error:not(:empty)::before { content: "! "; }
 a { color: inherit; }
@@ -233,10 +236,14 @@ try {
   const names = await (await fetch(`${TRACKS}index.json`, { cache: "no-store" })).json();
   for (const name of names) pick.append(new Option(name, name));
   pick.addEventListener("change", () => load(pick.value));
-  const asked = new URLSearchParams(location.search).get("track");
+  // ?track=NAME picks a track; ?at=N opens it on token N (from 1), paused.
+  const query = new URLSearchParams(location.search);
+  const asked = query.get("track");
   if (asked && names.includes(asked)) pick.value = asked;
   if (names.length) await load(pick.value);
-  else status.textContent = "no tracks yet.\nrun: python -m bitmap_face.express.demo --planted --out web/face32/tracks/planted.json";
+  const token = Number(query.get("at"));
+  if (track && Number.isInteger(token) && token >= 1 && token <= track.frames.length) show(token - 1);
+  else throw new Error("empty index");
 } catch (err) {
   status.textContent = "no tracks yet.\nrun: python -m bitmap_face.express.demo --planted --out web/face32/tracks/planted.json";
 }
