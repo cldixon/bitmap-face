@@ -297,13 +297,20 @@ def face(label: str, intensity: float = 1.0, cue: str | None = None) -> FacePara
     return FaceParams.from_vector(knobs(label, intensity, cue))
 
 
-def knobs_from_mixture(weights: Sequence[float], intensity: float) -> np.ndarray:
+def knobs_from_mixture(
+    weights: Sequence[float], intensity: float, cue_weights: Sequence[float] | None = None
+) -> np.ndarray:
     """
     What a classifier head's output means as a face.
 
     `weights` is a distribution over LABELS (it is normalised here); the face is
     the weighted sum of each label's offset from neutral at `intensity`. Weight
     on `neutral` therefore pulls the face toward rest.
+
+    `cue_weights`, if given, is a distribution over `(None,) + CUE_NAMES` -- a
+    cue head's output -- and each cue's offset is added in proportion, as
+    `knobs` adds one. A one-hot mixture and a one-hot cue give exactly
+    `knobs(label, intensity, cue)`.
     """
     w = np.asarray(weights, dtype=np.float64)
     if w.shape != (len(LABELS),):
@@ -312,6 +319,14 @@ def knobs_from_mixture(weights: Sequence[float], intensity: float) -> np.ndarray
         raise ValueError("weights must be finite, non-negative and not all zero")
     w = w / w.sum()
     delta = sum(w[i] * _label_delta(name, intensity) for i, name in enumerate(LABELS))
+    if cue_weights is not None:
+        c = np.asarray(cue_weights, dtype=np.float64)
+        if c.shape != (len(CUES) + 1,):
+            raise ValueError(f"expected {len(CUES) + 1} cue weights, got shape {c.shape}")
+        if (c < 0).any() or not np.isfinite(c).all() or c.sum() <= 0:
+            raise ValueError("cue weights must be finite, non-negative and not all zero")
+        c = c / c.sum()
+        delta = delta + sum(c[i + 1] * _CUE_DELTA[cue.name] for i, cue in enumerate(CUES))
     return np.clip(_NEUTRAL + delta, _LO, _HI).astype(np.float32)
 
 
