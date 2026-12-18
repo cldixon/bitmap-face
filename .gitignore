@@ -6,3 +6,5 @@ __pycache__
 .ruff_cache
 node_modules
 bun.lock
+# downloaded datasets (GoEmotions etc.) -- fetched on demand, never committed
+data/express/cache/
