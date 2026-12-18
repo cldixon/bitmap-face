@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>face32</title>
+<style>
+/*
+ * One bit deep, like the subject: ink and paper, no greys, no rounded corners.
+ * Dark mode swaps the two and nothing else.
+ */
+:root { --ink: #000; --paper: #fff;
+        --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { :root { --ink: #fff; --paper: #000; } }
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); }
+body { margin: 0; padding: 1.5rem; font: 12px/1.5 var(--mono); }
+h1 { font-size: 12px; font-weight: 700; margin: 0 0 1.25rem; letter-spacing: 0.06em; }
+h1 span { font-weight: 400; }
+main { display: flex; flex-wrap: wrap; gap: 2rem; align-items: flex-start; }
+section { border: 1px solid var(--ink); padding: 0.9rem 1rem 1rem; }
+h2 { font-size: 12px; font-weight: 700; margin: -0.9rem -1rem 0.9rem; padding: 0.25rem 1rem;
+     border-bottom: 1px solid var(--ink); }
+
+.stage { display: flex; flex-direction: column; gap: 0.75rem; padding: 0; border: 0;
+         width: min-content; }
+.screen { border: 1px solid var(--ink); padding: 16px; width: max-content; line-height: 0; }
+canvas { display: block; image-rendering: pixelated; }
+.wire { border: 1px solid var(--ink); padding: 8px 16px; width: max-content; }
+.wire canvas { width: 320px; height: 48px; }
+.status { margin: 0; min-height: 3em; white-space: pre-line; }
+
+.controls { display: flex; flex-direction: column; gap: 1.25rem; flex: 1 1 26rem; max-width: 46rem; }
+.mix { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: 0.1rem 1.5rem; }
+label.knob { display: grid; grid-template-columns: 6.5rem 1fr 2.2rem; align-items: center; gap: 0.5rem; }
+label.knob output { text-align: right; }
+.row { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: center; }
+.row.top { margin-bottom: 0.75rem; }
+
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 14px;
+                    margin: 0; background: transparent; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 1px; background: var(--ink); }
+input[type=range]::-moz-range-track { height: 1px; background: var(--ink); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 7px; height: 13px;
+                    margin-top: -6px; background: var(--ink); border: 0; border-radius: 0; }
+input[type=range]::-moz-range-thumb { width: 7px; height: 13px; background: var(--ink);
+                    border: 0; border-radius: 0; }
+input[type=range]:focus-visible { outline: 1px dotted var(--ink); outline-offset: 2px; }
+
+button, textarea { font: inherit; color: inherit; background: var(--paper);
+                   border: 1px solid var(--ink); border-radius: 0; }
+button { padding: 0.2rem 0.8rem; cursor: pointer; }
+button:hover, button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+button:focus-visible, textarea:focus-visible { outline: 1px dotted var(--ink); outline-offset: 2px; }
+textarea { display: block; width: 100%; height: 21rem; padding: 0.5rem 0.6rem; resize: vertical;
+           line-height: 1.5; tab-size: 2; }
+label.check { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
+input[type=checkbox] { -webkit-appearance: none; appearance: none; width: 11px; height: 11px;
+                       margin: 0; border: 1px solid var(--ink); background: var(--paper); }
+input[type=checkbox]:checked { background: var(--ink); box-shadow: inset 0 0 0 2px var(--paper); }
+.error { margin: 0.5rem 0 0; min-height: 1.5em; }
+.error:not(:empty)::before { content: "! "; }
+.hint { margin: 0 0 0.6rem; }
+</style>
+</head>
+<body>
+<h1>face32 <span>&mdash; 16 numbers in, 32 &times; 32 bits out, decoded in this tab</span></h1>
+<main>
+  <section class="stage">
+    <div class="screen"><canvas id="face" width="32" height="32" role="img" aria-label="The live face"></canvas></div>
+    <div class="wire" title="The 16-number latent being drawn: the wire format">
+      <canvas id="wire" width="16" height="24" role="img" aria-label="The 16 latent numbers"></canvas>
+    </div>
+    <p id="status" class="status">loading the decoder&hellip;</p>
+  </section>
+
+  <div class="controls">
+    <section>
+      <h2>expression</h2>
+      <div class="row top">
+        <label class="knob" style="flex: 1 1 16rem">intensity
+          <input id="intensity" type="range" min="0" max="1.25" step="0.01" value="1">
+          <output id="intensity-out">1.00</output>
+        </label>
+        <label class="check"><input id="blink" type="checkbox" checked>blink</label>
+        <label class="check"><input id="idle" type="checkbox" checked>idle glances</label>
+        <button id="clear" type="button">neutral</button>
+      </div>
+      <div id="mix" class="mix"></div>
+    </section>
+
+    <section>
+      <h2>timeline</h2>
+      <p class="hint">expression, intensity, seconds &mdash; one row a line. Mix with + and weight with a colon: thinking:2 + worried:1</p>
+      <textarea id="script" spellcheck="false" aria-label="Timeline"></textarea>
+      <div class="row" style="margin-top: 0.75rem">
+        <button id="play" type="button" aria-pressed="false">play</button>
+        <label class="check"><input id="loop" type="checkbox" checked>loop</label>
+        <span id="playing"></span>
+      </div>
+      <p id="error" class="error" role="alert"></p>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+import { Face32 } from "./decoder.js";
+import { FacePlayer, mount, parseTimeline } from "./player.js";
+
+const SCRIPT = `# expression, intensity, seconds
+neutral, 0, 1.2
+thinking, 0.8, 1.8
+confused + worried, 0.7, 1.4
+surprised, 1, 0.9
+happy, 1, 1.5
+laughing, 1, 1.4
+content, 0.8, 1.5
+skeptical:2 + smug:1, 0.9, 1.6
+sad, 0.6, 1.4
+crying, 1, 1.5
+determined, 0.8, 1.4
+sleepy, 1, 1.8
+wink, 1, 1.0
+neutral, 0, 1.2`;
+
+const $ = (id) => document.getElementById(id);
+const status = $("status");
+
+// Served two ways: by `bun run panel` (web/ is the root, weights under /data/)
+// or by any static server at the repo root. The same relative URL covers both.
+const DATA = new URL("../../data/face32/", import.meta.url).href;
+
+let face;
+try {
+  face = await Face32.load(DATA);
+} catch (err) {
+  status.textContent =
+    `could not load the decoder (${err.message}).\n` +
+    "run: python -m bitmap_face.face32.export_web\nthen serve this page over http.";
+  throw err;
+}
+
+const player = new FacePlayer(face);
+const names = face.expressionNames.filter((n) => n !== "neutral");
+
+// -- mixture sliders ---------------------------------------------------------------
+const sliders = {};
+const mix = $("mix");
+for (const name of names) {
+  const label = document.createElement("label");
+  label.className = "knob";
+  label.title = face.expressions[name].description;
+  const input = Object.assign(document.createElement("input"), {
+    type: "range", min: "0", max: "1", step: "0.01", value: "0",
+  });
+  const out = document.createElement("output");
+  out.textContent = "0";
+  label.append(name, input, out);
+  mix.append(label);
+  sliders[name] = { input, out };
+  input.addEventListener("input", () => {
+    halt();
+    apply();
+  });
+}
+const intensity = $("intensity");
+
+function weights() {
+  const w = {};
+  for (const name of names) {
+    const v = Number(sliders[name].input.value);
+    if (v > 0) w[name] = v;
+  }
+  return w;
+}
+
+function show(w, k) {
+  for (const name of names) {
+    const v = w[name] ?? 0;
+    sliders[name].input.value = String(v);
+    sliders[name].out.textContent = v ? v.toFixed(2) : "0";
+  }
+  intensity.value = String(k);
+  $("intensity-out").textContent = Number(k).toFixed(2);
+}
+
+function apply() {
+  const w = weights();
+  show(w, Number(intensity.value));
+  player.setExpression(w, Number(intensity.value));
+}
+
+intensity.addEventListener("input", () => {
+  halt();
+  apply();
+});
+$("clear").addEventListener("click", () => {
+  halt();
+  show({}, 1);
+  apply();
+});
+$("blink").addEventListener("change", (e) => (player.blink = e.target.checked));
+$("idle").addEventListener("change", (e) => (player.idle = e.target.checked));
+
+// -- timeline ------------------------------------------------------------------------
+const script = $("script");
+const play = $("play");
+script.value = SCRIPT;
+
+function halt() {
+  player.stop();
+  play.setAttribute("aria-pressed", "false");
+  play.textContent = "play";
+  $("playing").textContent = "";
+}
+
+player.onrow = (row, index) => {
+  // Sliders follow the timeline, scaled so the largest weight sits at 1.
+  const top = Math.max(...Object.values(row.weights), 1e-9);
+  const w = Object.fromEntries(
+    Object.entries(row.weights).filter(([n]) => n !== "neutral").map(([n, v]) => [n, v / top]),
+  );
+  show(w, row.intensity);
+  $("playing").textContent = `row ${index + 1}, line ${row.line}`;
+};
+player.onend = halt;
+
+play.addEventListener("click", () => {
+  if (player.playing) return halt();
+  $("error").textContent = "";
+  let rows;
+  try {
+    rows = parseTimeline(script.value, face.expressionNames);
+  } catch (err) {
+    $("error").textContent = err.message;
+    return;
+  }
+  if (!rows.length) {
+    $("error").textContent = "nothing to play";
+    return;
+  }
+  play.setAttribute("aria-pressed", "true");
+  play.textContent = "stop";
+  player.play(rows, { loop: $("loop").checked });
+});
+
+// -- drawing ---------------------------------------------------------------------------
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const wire = $("wire");
+const wctx = wire.getContext("2d");
+
+// The latent as 16 columns: a bar up or down from the middle row, 3 units either way.
+function drawWire(z) {
+  wctx.fillStyle = css("--paper");
+  wctx.fillRect(0, 0, 16, 24);
+  wctx.fillStyle = css("--ink");
+  for (let i = 0; i < z.length; i++) {
+    const h = Math.max(-12, Math.min(12, Math.round(z[i] * 4)));
+    if (h >= 0) wctx.fillRect(i, 12 - h, 1, h + 1);
+    else wctx.fillRect(i, 12, 1, 1 - h);
+  }
+}
+
+// Time the decoder on its own, once, so the number shown is about the model and not the page.
+const probe = face.anchorLatent("happy");
+const t0 = performance.now();
+for (let i = 0; i < 200; i++) face.decode(probe);
+const ms = (performance.now() - t0) / 200;
+const about = `decode ${ms.toFixed(2)} ms a frame (${face.simd ? "wasm simd" : "plain js"})`;
+
+const view = mount(player, $("face"), {
+  scale: 10,
+  on: css("--ink"),
+  off: css("--paper"),
+  onframe: (p) => {
+    if (!p.changed) return;
+    drawWire(p.latent);
+  },
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  view.colours(css("--ink"), css("--paper"));
+  drawWire(player.latent);
+});
+status.textContent = `${about}\nblinks, glances and easing are the player's; the model only names the expression.`;
+apply();
+</script>
+</body>
+</html>

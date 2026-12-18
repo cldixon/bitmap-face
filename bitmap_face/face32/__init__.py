@@ -15,6 +15,8 @@ a decoder turns those numbers back into a bitmap.
     autoencoder.py  the model: 32 x 32 bits <-> 16-number latent
     train.py        CPU training, minutes not hours
     preview.py      a static page of decoded faces and interpolations
+    targets.py      expression mixture -> knobs -> latent: what a face head will emit
+    export_web.py   the decoder and mapper as files a browser can run (web/face32/)
 """
 
 SIZE = 32
