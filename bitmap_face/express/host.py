@@ -24,17 +24,18 @@ idea what they mean -- so it is for tests and for measuring the pipeline on a
 CPU, not for finding out whether the idea works.
 
 `HFHost` wraps a Hugging Face causal LM (the target is a ~2B Qwen). It imports
-`transformers` when it is constructed and not before, takes the repo id as an
-argument, and has been run only against a tiny randomly initialised model built
-locally (see tests/test_express_host.py): no pretrained weights were available
-where it was written.
+`transformers` when it is constructed and not before and takes the repo id as an
+argument. It has been run with `Qwen/Qwen3.5-2B`; the tests use a tiny randomly
+initialised model built locally (see tests/test_express_host.py). It can also
+write: `chat_ids` and `generate` give a reply a token at a time, each with the
+hidden states the head reads.
 """
 
 from __future__ import annotations
 
 import re
 import zlib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -236,9 +237,8 @@ class HFHost:
     """
     A Hugging Face causal LM as a host. Frozen, eval mode, no gradients.
 
-    `model` is a hub repo id or a local directory -- it is a parameter, and no
-    default is given, because the name of the intended model could not be
-    checked from where this was written. `dtype` is what the model runs in
+    `model` is a hub repo id or a local directory. A vision-language repo such as
+    `Qwen/Qwen3.5-2B` loads as its text model alone. `dtype` is what the model runs in
     ("float16" or "bfloat16" on a GPU halves memory; CPUs want "float32");
     states come back in that dtype and `cache.py` stores float16 either way.
 
@@ -315,6 +315,73 @@ class HFHost:
                 f"{self.name}: expected {self.n_layers + 1} hidden states, got {len(hidden)}"
             )
         return torch.stack([hidden[i] for i in chosen], dim=2).cpu(), mask
+
+    def chat_ids(self, messages: Sequence[dict[str, str]]) -> list[int]:
+        """Ids of a conversation through the chat template, ready for the reply to follow."""
+        text = self.tokenizer.apply_chat_template(
+            list(messages), tokenize=False, add_generation_prompt=True, enable_thinking=False
+        )
+        return [int(i) for i in self.tokenizer(text, add_special_tokens=False)["input_ids"]]
+
+    def _stop_ids(self) -> set[int]:
+        # The tokenizer's end is the end of a chat turn, the generation config's
+        # the end of a text. For Qwen3.5 they differ, and either ends a reply.
+        found: set[int] = set()
+        for eos in (self.tokenizer.eos_token_id, self.model.generation_config.eos_token_id):
+            if eos is not None:
+                found.update(eos if isinstance(eos, list) else [eos])
+        return found
+
+    @torch.no_grad()
+    def generate(
+        self,
+        prompt: Sequence[int],
+        layers: Sequence[int],
+        *,
+        max_new_tokens: int = 160,
+        temperature: float = 0.7,
+        top_k: int = 20,
+        seed: int | None = None,
+    ) -> Iterator[tuple[int, torch.Tensor]]:
+        """
+        Continue `prompt`, yielding each new token's id and its (layers, hidden) states.
+
+        A token's states are the ones the model has after reading that token --
+        the same as its row in `forward` over prompt and reply together. They
+        come out of the step that also predicts the next token, so the face
+        costs no extra pass through the model. The end-of-turn token is not
+        yielded. `temperature=0` is greedy.
+        """
+        chosen = resolve_layers(layers, self.n_layers)
+        stop = self._stop_ids()
+        g = torch.Generator()
+        if seed is None:
+            g.seed()
+        else:
+            g.manual_seed(seed)
+
+        def step(ids: Sequence[int], past: Any) -> Any:
+            return self.model(
+                input_ids=torch.tensor([list(ids)], device=self.device),
+                past_key_values=past,
+                use_cache=True,
+                output_hidden_states=True,
+                logits_to_keep=1,
+            )
+
+        out = step(prompt, None)
+        for _ in range(max_new_tokens):
+            logits = out.logits[0, -1].float().cpu()
+            if temperature <= 0:
+                token = int(logits.argmax())
+            else:
+                best = logits.topk(min(top_k, len(logits)))
+                p = (best.values / temperature).softmax(-1)
+                token = int(best.indices[torch.multinomial(p, 1, generator=g)])
+            if token in stop:
+                return
+            out = step([token], out.past_key_values)
+            yield token, torch.stack([out.hidden_states[i][0, -1] for i in chosen]).cpu()
 
 
 _TINY_NAME = re.compile(r"tinyhost-h(\d+)-l(\d+)(?:-a(\d+))?-v(\d+)-s(\d+)")

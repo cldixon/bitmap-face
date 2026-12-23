@@ -32,6 +32,7 @@ Labels are stored as given, *before* any look-ahead: `train.py` applies
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import re
 import time
@@ -101,10 +102,19 @@ def goemotions_items(split: str, limit: int | None = None, *, download: bool = T
 # -- reading a host ---------------------------------------------------------------
 
 
+@functools.lru_cache(maxsize=4)
 def projection(hidden: int, dim: int, seed: int = 0) -> torch.Tensor:
     """A fixed (hidden, dim) Gaussian projection, scaled to keep vector norms on average."""
     g = torch.Generator().manual_seed(seed)
     return torch.randn(hidden, dim, generator=g) / dim**0.5
+
+
+def reduced(states: torch.Tensor, reduce: tuple[int, int] | None) -> torch.Tensor:
+    """(..., hidden) states as float32, through the `(dim, seed)` projection if there is one."""
+    states = states.float()
+    if reduce is None:
+        return states
+    return states @ projection(states.shape[-1], reduce[0], reduce[1])
 
 
 def host_states(
@@ -117,13 +127,11 @@ def host_states(
     What a head is fed: float32 (B, T, layers, width) and the (B, T) mask.
 
     `reduce` is `(dim, seed)` for the random projection, or None. Caching and
-    inference both come through here so they cannot disagree.
+    inference both come through here (or, a token at a time, through `reduced`)
+    so they cannot disagree.
     """
     states, mask = host.forward(ids, layers)
-    states = states.float()
-    if reduce is not None:
-        states = states @ projection(host.hidden_size, reduce[0], reduce[1])
-    return states, mask
+    return reduced(states, reduce), mask
 
 
 # -- writing ----------------------------------------------------------------------

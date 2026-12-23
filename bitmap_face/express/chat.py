@@ -1,0 +1,253 @@
+"""
+The thin end-to-end path: a message in, a reply out, and a face for every token of it.
+
+    message --chat template--> Qwen --token by token--> reply text
+                                 \\--hidden states--> FaceStream --> knobs --> the browser
+
+The host writes and is read at the same time: the states the head sees are the
+ones the host computes anyway to choose its next token. The head starts fresh at
+the first token of the reply -- it was trained on bare comments, so it does not
+read the user's message, though the host's states carry it.
+
+    # talk to it: http://127.0.0.1:4401/face32/chat.html
+    python -m bitmap_face.express.chat --head HEAD.pt
+    # or write one exchange as a track for web/face32/track.html
+    python -m bitmap_face.express.chat --head HEAD.pt --message "..." --out web/face32/tracks/NAME.json
+
+The server listens on this machine only, answers one message at a time, and
+keeps no conversation: the page sends the whole history with each message.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import threading
+import time
+from collections.abc import Callable, Iterator, Sequence
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from bitmap_face.express import cache, demo
+from bitmap_face.express.head import FaceHead, FaceStream, load_head
+from bitmap_face.express.host import HFHost, make_host
+
+ROOT = cache.data.ROOT
+PORT = 4401
+SYSTEM = "You are a friendly companion. Reply in one to three short sentences of plain text."
+MAX_BODY = 64 * 1024
+MAX_NEW_TOKENS = 120
+
+
+class Chat:
+    """A writing host and the head that reads it."""
+
+    def __init__(self, host: HFHost, head: FaceHead, meta: dict) -> None:
+        if meta["host"] != host.name:
+            raise ValueError(f"this head reads {meta['host']}, not {host.name}")
+        self.host, self.head, self.meta = host, head, meta
+
+    @classmethod
+    def load(cls, path: Path, **host_kwargs: Any) -> Chat:
+        """A checkpoint from train.py, and the host it names."""
+        head, meta = load_head(path)
+        if not meta["host"].startswith("hf:"):
+            raise ValueError(f"{path} was trained on {meta['host']}, which cannot write a reply")
+        host = make_host(meta["host"], **host_kwargs)
+        assert isinstance(host, HFHost)
+        return cls(host, head, meta)
+
+    def reply(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        system: str = SYSTEM,
+        max_new_tokens: int = MAX_NEW_TOKENS,
+        temperature: float = 0.7,
+        seed: int | None = None,
+    ) -> Iterator[tuple[str, dict]]:
+        """
+        `(piece, frame)` for each token of the reply.
+
+        The pieces join up to the reply. A piece is empty when its token holds
+        only part of a character (emoji often span several tokens); the text
+        arrives with the token that completes it.
+        """
+        reduce = tuple(self.meta["reduce"]) if self.meta.get("reduce") else None
+        prompt = self.host.chat_ids([{"role": "system", "content": system}, *messages])
+        stream = FaceStream(self.head)
+        ids: list[int] = []
+        done = ""
+        for token, states in self.host.generate(
+            prompt,
+            self.meta["layers"],
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            seed=seed,
+        ):
+            ids.append(token)
+            text = self.host.tokenizer.decode(ids, skip_special_tokens=True)
+            piece = "" if text.endswith("\ufffd") else text[len(done) :]
+            done += piece
+            frame, _ = demo.next_frame(stream, cache.reduced(states, reduce))
+            yield piece, frame
+
+    def track(
+        self, message: str, *, note: str = "", ms_per_token: int = 220, **kwargs: Any
+    ) -> dict:
+        """One exchange in the format `demo.py` writes and track.html plays."""
+        text, offsets, frames = "", [], []
+        for piece, frame in self.reply([{"role": "user", "content": message}], **kwargs):
+            offsets.append((len(text), len(text) + len(piece)))
+            text += piece
+            frames.append(frame)
+        if not frames:
+            raise ValueError("the host ended its reply without writing anything")
+        return {
+            "version": demo.VERSION,
+            "kind": "face32-track",
+            "source": "chat",
+            "note": note,
+            "prompt": message,
+            "text": text,
+            "host": self.host.name,
+            "layers": list(self.meta["layers"]),
+            "lookahead": self.meta.get("lookahead"),
+            "ms_per_token": ms_per_token,
+            "tokens": [{"start": a, "end": b} for a, b in demo.utf16_offsets(text, offsets)],
+            "frames": frames,
+        }
+
+
+def check_messages(body: Any) -> list[dict[str, str]]:
+    """The conversation in a request body, or ValueError saying what is wrong with it."""
+    messages = body.get("messages") if isinstance(body, dict) else None
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("expected {messages: [{role, content}, ...]}")
+    for i, m in enumerate(messages):
+        wanted = "assistant" if i % 2 else "user"
+        if not isinstance(m, dict) or m.get("role") != wanted:
+            raise ValueError(f"message {i} should have the role {wanted}")
+        if not isinstance(m.get("content"), str) or not m["content"].strip():
+            raise ValueError(f"message {i} has no text")
+    if len(messages) % 2 == 0:
+        raise ValueError("the last message should be the user's")
+    return [{"role": m["role"], "content": m["content"]} for m in messages]
+
+
+Reply = Callable[[Sequence[dict[str, str]]], Iterator[tuple[str, dict]]]
+
+
+class _Handler(SimpleHTTPRequestHandler):
+    """web/ and data/face32/ as static files, plus POST /api/chat."""
+
+    def __init__(self, *args: Any, reply: Reply, busy: threading.Lock, **kwargs: Any) -> None:
+        self.reply, self.busy = reply, busy
+        super().__init__(*args, directory=str(ROOT / "web"), **kwargs)
+
+    def translate_path(self, path: str) -> str:
+        prefix = "/data/face32/"
+        if path.startswith(prefix):
+            self.directory = str(ROOT / "data" / "face32")
+            path = path[len(prefix) - 1 :]
+        else:
+            self.directory = str(ROOT / "web")
+        return super().translate_path(path)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+    def _json(self, status: int, body: dict) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self) -> None:
+        if self.path != "/api/chat":
+            return self._json(404, {"error": "not found"})
+        # A JSON content type makes other sites' pages ask first, and nothing here says yes.
+        if self.headers.get_content_type() != "application/json":
+            return self._json(415, {"error": "send application/json"})
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= MAX_BODY:
+                raise ValueError(f"the conversation must be under {MAX_BODY} bytes")
+            messages = check_messages(json.loads(self.rfile.read(length)))
+        except ValueError as e:
+            return self._json(400, {"error": str(e)})
+        if not self.busy.acquire(blocking=False):
+            return self._json(409, {"error": "still answering the last message"})
+        try:
+            self._stream(messages)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the page went away; stop generating
+        finally:
+            self.busy.release()
+
+    def _stream(self, messages: list[dict[str, str]]) -> None:
+        """One JSON object a line: {text, frame} per token, then {done} or {error}."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+        def send(event: dict) -> None:
+            self.wfile.write(json.dumps(event, separators=(",", ":")).encode() + b"\n")
+            self.wfile.flush()
+
+        started, n = time.time(), 0
+        try:
+            for piece, frame in self.reply(messages):
+                n += 1
+                send({"text": piece, "frame": frame})
+        except (BrokenPipeError, ConnectionResetError):
+            raise
+        except Exception as e:  # the headers are sent, so the page hears about it here
+            send({"error": f"{type(e).__name__}: {e}"})
+            raise
+        send({"done": True, "tokens": n, "seconds": round(time.time() - started, 2)})
+
+
+def server(reply: Reply, port: int = PORT) -> ThreadingHTTPServer:
+    """The page and its API on 127.0.0.1; port 0 picks a free one."""
+    handler = partial(_Handler, reply=reply, busy=threading.Lock())
+    return ThreadingHTTPServer(("127.0.0.1", port), handler)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description="Chat with a host while the face head reads it.")
+    ap.add_argument("--head", type=Path, required=True, help="a checkpoint from train.py --save")
+    ap.add_argument("--message", help="answer this once and write a track instead of serving")
+    ap.add_argument("--out", type=Path, help="where the track goes (with --message)")
+    ap.add_argument("--note", default="")
+    ap.add_argument("--seed", type=int)
+    ap.add_argument("--max-new-tokens", type=int, default=MAX_NEW_TOKENS)
+    ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--dtype", default="float32", help="float32 for a CPU, bfloat16 for a GPU")
+    ap.add_argument("--device", help="default: cuda if there is one, else cpu")
+    args = ap.parse_args(argv)
+    if bool(args.message) != bool(args.out):
+        ap.error("--message and --out go together")
+
+    chat = Chat.load(args.head, dtype=args.dtype, device=args.device)
+    options = {"max_new_tokens": args.max_new_tokens, "seed": args.seed}
+    if args.message:
+        result = chat.track(args.message, note=args.note, **options)
+        demo.write(result, args.out)
+        print(f"{result['text']}\n{len(result['frames'])} tokens -> {args.out}")
+        return
+    with server(partial(chat.reply, **options), args.port) as s:
+        print(f"chat  http://127.0.0.1:{s.server_address[1]}/face32/chat.html", flush=True)
+        try:
+            s.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

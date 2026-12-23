@@ -55,6 +55,36 @@ def _frame(knobs: np.ndarray, **extra) -> dict:
     }
 
 
+def utf16_offsets(text: str, offsets: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    """
+    Character offsets as a browser counts them.
+
+    JavaScript slices strings in UTF-16 units, where an emoji is two, so one
+    emoji would shift every later token of a track by a character.
+    """
+    at = [0]
+    for c in text:
+        at.append(at[-1] + (2 if ord(c) > 0xFFFF else 1))
+    return [(at[a], at[b]) for a, b in offsets]
+
+
+def next_frame(stream: FaceStream, states: torch.Tensor) -> tuple[dict, np.ndarray]:
+    """Push one token's (layers, width) states; its frame, and its knobs unrounded."""
+    knobs, _ = stream.push(states)
+    out = stream.output
+    assert out is not None
+    mixture = out.mixture.numpy()
+    top = int(mixture.argmax())
+    frame = _frame(
+        knobs,
+        label=LABELS[top],
+        p=round(float(mixture[top]), 3),
+        intensity=round(float(out.intensity), 3),
+        cue=(None, *CUE_NAMES)[int(out.cue_logits.argmax())],
+    )
+    return frame, knobs
+
+
 def head_track(
     head: FaceHead,
     host: Host,
@@ -81,24 +111,11 @@ def head_track(
         raise ValueError("the text has no tokens")
     states, _ = cache.host_states(host, [tokens.ids], layers, reduce)
     stream = FaceStream(head, max_step=max_step)
-    cue_names = (None, *CUE_NAMES)
     frames, drawn = [], []
     for t in range(len(tokens)):
-        knobs, _ = stream.push(states[0, t])
-        out = stream.output
-        assert out is not None
-        mixture = out.mixture.numpy()
-        top = int(mixture.argmax())
+        frame, knobs = next_frame(stream, states[0, t])
         drawn.append(knobs)
-        frames.append(
-            _frame(
-                knobs,
-                label=LABELS[top],
-                p=round(float(mixture[top]), 3),
-                intensity=round(float(out.intensity), 3),
-                cue=cue_names[int(out.cue_logits.argmax())],
-            )
-        )
+        frames.append(frame)
     result = {
         "version": VERSION,
         "kind": "face32-track",
@@ -109,7 +126,7 @@ def head_track(
         "layers": list(layers),
         "lookahead": lookahead,
         "ms_per_token": ms_per_token,
-        "tokens": [{"start": a, "end": b} for a, b in tokens.offsets],
+        "tokens": [{"start": a, "end": b} for a, b in utf16_offsets(text, tokens.offsets)],
         "frames": frames,
     }
     if spans is not None:

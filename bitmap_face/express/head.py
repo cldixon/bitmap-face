@@ -1,7 +1,7 @@
 """
 The face head: a few hidden-state layers in, an expression out, one token at a time.
 
-    states (L layers x H)  --rms norm, softmax layer mix-->  H
+    states (L layers x H)  --standardise, rms norm, layer mix-->  H
                            --linear projection---------->  256
                            --2-layer GRU---------------->  256
                            --three linear heads-------->   label logits (23)
@@ -24,6 +24,13 @@ has one.
 scalar mix). Layers are scaled to unit RMS first: a late layer of a real LM can
 be an order of magnitude larger than an early one, and without that the mix
 would be decided by norm rather than by usefulness.
+
+**Standardising.** A trained model's states are mostly not about the text: in
+Qwen3.5-2B a third to a half of a state's energy is the same at every token, and
+a few dimensions dwarf the rest. Fed that directly, the head learns to make one
+face whatever it reads. So each dimension of each layer is centred and scaled by
+its mean and spread over the training tokens (`set_scale`); the two are saved
+with the head. A head that is not given them leaves states as they come.
 
 **Budget.** With three layers of a 2,048-wide host the default head is 1.32 M
 parameters; `MAX_PARAMS` is 2 M and the constructor refuses to build more. The
@@ -96,6 +103,11 @@ class FaceHead(nn.Module):
         super().__init__()
         self.cfg = cfg
         self.mix = nn.Parameter(torch.zeros(cfg.n_layers_in))
+        # Measured, not learned: buffers, so they travel in the checkpoint.
+        self.center: torch.Tensor
+        self.scale: torch.Tensor
+        self.register_buffer("center", torch.zeros(cfg.n_layers_in, cfg.hidden_size))
+        self.register_buffer("scale", torch.ones(cfg.n_layers_in, cfg.hidden_size))
         d = cfg.hidden_size
         self.proj: nn.Module = nn.Identity()
         if cfg.proj is not None:
@@ -127,14 +139,21 @@ class FaceHead(nn.Module):
         """The learned mix over incoming layers; sums to 1."""
         return self.mix.detach().softmax(0)
 
+    @torch.no_grad()
+    def set_scale(self, mean: torch.Tensor, std: torch.Tensor) -> None:
+        """Standardise incoming states by these (L, H) statistics from now on."""
+        self.center.copy_(mean)
+        # A dimension that never moves carries nothing; do not divide by its zero.
+        self.scale.copy_(torch.where(std > 1e-6, std, torch.ones_like(std)))
+
     def _mixed(self, states: torch.Tensor) -> torch.Tensor:
-        """(..., L, H) -> (..., d): unit-RMS layers, softmax mix, projection."""
+        """(..., L, H) -> (..., d): standardised unit-RMS layers, softmax mix, projection."""
         if states.shape[-2:] != (self.cfg.n_layers_in, self.cfg.hidden_size):
             raise ValueError(
                 f"expected (..., {self.cfg.n_layers_in}, {self.cfg.hidden_size}) states, "
                 f"got {tuple(states.shape)}"
             )
-        x = states.float()
+        x = (states.float() - self.center) / self.scale
         x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6)
         x = (x * self.mix.softmax(0)[:, None]).sum(-2)
         return self.drop(self.proj(x))
