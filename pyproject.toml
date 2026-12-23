@@ -44,3 +44,6 @@ express = [
     "numpy>=2",
     "scikit-learn>=1.5",
 ]
+host = [
+    "transformers>=4.50",
+]

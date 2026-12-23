@@ -255,6 +255,101 @@ python -m bitmap_face.express.data        # fetch GoEmotions into data/express/c
 python -m bitmap_face.express.baseline    # CPU, ~6 min; rewrites data/express/baseline.json
 ```
 
+## The face head
+
+`bitmap_face/express/` also holds the model the last two sections were for: a
+small head that rides beside a frozen language model, reads its hidden states,
+and says, per token, which face to make.
+
+```
+text --host (frozen)--> hidden states of a few layers, per token
+     --head-----------> mixture over 23 labels, intensity, cue
+     --labels.knobs_from_mixture--> 26 knobs --mapper--> 16 numbers --> the browser
+```
+
+**Hosts** (`host.py`). A host tokenizes with character offsets and returns the
+hidden states of chosen layers. `TinyHost` is a small causal transformer with
+random weights and a tokenizer that needs no files: for tests and CPU runs.
+`HFHost` wraps a Hugging Face causal LM (the target is a ~2B Qwen); it takes
+the repo id as an argument and imports `transformers` only when built.
+
+**The head** (`head.py`). Each layer is scaled to unit RMS, a learned softmax
+mixes the layers, a linear layer projects to 256, and a two-layer GRU feeds
+three linear outputs. A GRU rather than a small transformer because the host
+has already paid for attention; what is left is holding a state across a span
+and turning when the text turns, and a recurrent cell streams that with a
+fixed-size state: `step()` is the same arithmetic as the batch forward.
+1.32 M parameters on three 2,048-wide layers; the constructor refuses more
+than 2 M. `FaceStream.push(states)` is the realtime loop: one token's states
+in, that token's knobs and latent out.
+
+**Training** (`cache.py`, `train.py`). The host is frozen, so its states are
+computed once and cached in float16 -- about 4 GB per million tokens per
+2,048-wide layer, which is why only a few layers are cached, with an optional
+fixed random projection (`--reduce`) for when that is still too much. The loss
+is cross-entropy on the label mixture, squared error on intensity (not where
+the target is neutral), cross-entropy on the cue, and a smoothness term on
+consecutive tokens whose target did not change. Look-ahead lives in the
+targets: `labels.token_targets` asks the head at token t about the text at
+t + 4.
+
+**A planted signal** (`planted.py`) is the pipeline's self-check: texts where a
+marker word names each span four tokens before it starts, so a causal head can
+be exactly right and a wrong one cannot hide behind a hard dataset.
+
+Measured on 4 CPU cores:
+
+| | |
+| --- | --- |
+| Planted signal, held-out token accuracy, look-ahead 4 / 0 | 98.6% / 98.8% (at the tokens where the target turns: 97.9% / 98.2%) |
+| Streaming `step()` vs batch forward, 40 tokens | largest difference 7e-8 |
+| One epoch, 9,000 cached GoEmotions comments, TinyHost 3 x 256 | 8.8 s |
+| One epoch, 10,000 synthetic texts at the target shape, 3 x 2,048 | 16.8 s |
+| Head parameters, TinyHost 3 x 256 / target 3 x 2,048 | 862,495 / 1,321,247 |
+
+**GoEmotions behind a random host.** Comment-level labels broadcast to every
+token, 90% of official train, scored on official dev by the baseline's
+convention (`data/express/head_tinyhost.json`):
+
+| 17 reachable teaching labels | Macro-F1 | Micro-F1 |
+| --- | --- | --- |
+| Always "neutral" | 0.029 | 0.304 |
+| Head on TinyHost (random weights), last token | 0.397 | 0.516 |
+| ... the same head, mean over tokens | 0.359 | 0.502 |
+| n-gram baseline | 0.500 | 0.580 |
+
+This measures the pipeline, not the idea. A random host's states record which
+tokens went by, not what they mean, so the head is a recurrent classifier over
+hashed word identities seen through a random network: it should land well
+above always-neutral and below n-grams, and it does. Whether a trained model's
+hidden states beat the n-gram row is the experiment this was built for, and it
+has not been run -- there was no way to download a model where this was
+written. Two things also differ from the baseline's protocol: the head is not
+refitted on all of train after its threshold is chosen, and its output is one
+softmax mixture rather than a probability per label.
+
+**Not run.** `modal_app.py` caches a Hugging Face host over GoEmotions on a
+small GPU and trains the head; it was written without a Modal token and has
+never executed. `HFHost` has only been run against a two-layer Qwen2 with
+random weights built in the tests.
+
+```sh
+uv sync --group face --group host           # torch; transformers only for HFHost
+python -m bitmap_face.express.train planted --epochs 8 --batch-size 16 --lr 3e-3   # ~20 s
+python -m bitmap_face.express.train goemotions --host tiny:256x4 --layers 0 2 4 \
+    --epochs 6 --dropout 0.3 --class-balance 0.5 \
+    --save data/express/cache/head_tinyhost.pt   # ~5 min; rewrites head_tinyhost.json
+python -m bitmap_face.express.demo --planted --out web/face32/tracks/planted.json
+bun run panel                               # then http://localhost:4400/face32/track.html
+modal run bitmap_face/express/modal_app.py --model <hub-repo-id>   # never run; see the file
+```
+
+`web/face32/track.html` plays an exported track: the text appears a token at a
+time and each token's knobs go to the same `FacePlayer` as everything else.
+Two tracks are committed -- the planted one, where the face can be seen
+turning on the marker four tokens before the underlined span, and the
+GoEmotions head reading a sentence, which is as good as a random host allows.
+
 ## Layout
 
 ```
@@ -271,6 +366,7 @@ bitmap_face/export.py       run records -> a compact index
 web/                        the control panel: vanilla JS, no dependencies
 bitmap_face/face32/         32 x 32 vocabulary, autoencoder, preview (see above)
 bitmap_face/express/        teaching labels, GoEmotions, text baseline, teacher prompt (see above)
+                            ... and the face head: hosts, head, state cache, trainer, Modal app
 web/face32/                 the live face: JS decoder, player, demo page (see above)
 tests/                      the conversion is the instrument, so it is tested first
 data/runs/                  run records
