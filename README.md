@@ -468,3 +468,26 @@ python -m bitmap_face.directed.review --out review.html   # a page to watch it o
 ```
 
 `Score.for_tokens` puts the faces on any tokenizer's tokens.
+
+## A wider face space
+
+`bitmap_face/wide` is a tokenizer for 32 x 32 faces: a picture becomes fifteen codes
+of 256, and a decoder draws it back. Each code belongs to one part of the face
+(head, pose, eyes, brows, mouth, wear, extras), so parts can be swapped by swapping codes.
+
+```sh
+python -m bitmap_face.wide.train                                # CPU, no data to download
+python -m bitmap_face.wide.evaluate data/wide/tokenizer.pt      # unseen faces and motion
+python -m bitmap_face.wide.export_web                           # the browser decoder
+python -m bitmap_face.wide.review --out page                    # a page to judge it on
+bun test web/wide
+```
+
+The checkpoint (60 MB) is not in git. `data/wide/metrics.json` holds its scores. It was
+trained in two runs, the second started from the first's decoder. In wrong pixels out
+of 1,024: 28 on new faces, 31 on pairings of parts kept out of training, and 115 on the
+hand-made drawings, where picking the closest existing face scores 90.
+
+Motion that starts as knobs skips the encoder (`wide/tokens.py`). On 40 half-minute clips
+of tracked people, faces come back 1.9 pixels off on average (half of the frames are exact),
+and 639 of 647 blinks survive.

@@ -12,3 +12,6 @@ data/express/cache/
 # the chat app is deployed, so its versions are pinned
 !app/bun.lock
 app/dist
+
+# 60 MB; kept with the project's files
+data/wide/tokenizer.pt
