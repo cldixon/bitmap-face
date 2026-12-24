@@ -27,7 +27,7 @@ The model's weights are kept on the volume too, so they are downloaded once.
 function is stopped after TIMEOUT_MINUTES whatever it is doing, a container goes
 two seconds after its call returns, there is never more than one of each, and
 failures are not retried. The full run needs a longer limit than the default:
-`BITMAP_FACE_TIMEOUT_MINUTES=180 modal run ...`.
+`BITMAP_FACE_TIMEOUT_MINUTES=40 modal run ...`; it took about 25 minutes and $0.16.
 
 `modal` is imported only if it is installed, so importing this module -- and
 the rest of the package -- never needs it. `plan` and the `_run_*` functions are
@@ -39,6 +39,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -109,16 +111,24 @@ def _run_cache(
         out = Path(where[split])
         if not (out / "meta.json").exists():
             host = host or make_host(host_spec, **kwargs)
-            cache.build(
-                host,
-                cache.goemotions_items(split, n),
-                out,
-                layers=parse_layers(layers),
-                reduce=(reduce, 0) if reduce else None,
-                batch_size=batch_size,
-                source=f"goemotions-{split}",
-                progress=lambda line: print(line, flush=True),
-            )
+            # Built on local disk and copied: texts are cached longest first, so
+            # the writes are scattered, which a network volume is slow at.
+            with tempfile.TemporaryDirectory() as scratch:
+                built = Path(scratch)
+                cache.build(
+                    host,
+                    cache.goemotions_items(split, n),
+                    built,
+                    layers=parse_layers(layers),
+                    reduce=(reduce, 0) if reduce else None,
+                    batch_size=batch_size,
+                    source=f"goemotions-{split}",
+                    progress=lambda line: print(line, flush=True),
+                )
+                out.mkdir(parents=True, exist_ok=True)
+                # meta.json last: it is what says the cache is whole.
+                for name in ("states.npy", "index.npy", "examples.jsonl", "meta.json"):
+                    shutil.copyfile(built / name, out / name)
         metas[split] = cache.StateCache(out).meta
     return metas
 
@@ -130,7 +140,7 @@ def _run_train(where: dict[str, Any], *, epochs: int, device: str = "auto", **ov
     cfg = train.TrainConfig(epochs=epochs, device=device, **overrides)
     run = Path(where["run"])
     _, result = train.run_cached(
-        Path(where["train"]), Path(where["dev"]), cfg, save=run / "head.pt", in_memory=False
+        Path(where["train"]), Path(where["dev"]), cfg, save=run / "head.pt"
     )
     run.mkdir(parents=True, exist_ok=True)
     (run / "result.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -189,10 +199,12 @@ if modal is not None:  # pragma: no cover - needs a Modal account
         volume.commit()
         return metas
 
-    @app.function(cpu=4, memory=8192, **limits)
-    def train_head(where: dict, epochs: int) -> tuple[dict, bytes]:
+    # The states are read into memory (~11 GB for the full set at three layers):
+    # batches are drawn at random, and random reads from a volume are slow.
+    @app.function(cpu=4, memory=16384, **limits)
+    def train_head(where: dict, epochs: int, options: dict) -> tuple[dict, bytes]:
         volume.reload()
-        result = _run_train(where, epochs=epochs)
+        result = _run_train(where, epochs=epochs, **options)
         volume.commit()
         return result, (Path(where["run"]) / "head.pt").read_bytes()
 
@@ -209,6 +221,8 @@ if modal is not None:  # pragma: no cover - needs a Modal account
         limit: int = 0,
         dev_limit: int = 0,
         epochs: int = 6,
+        dropout: float = 0.1,
+        class_balance: float = 0.0,
         message: str = "",
         note: str = "",
         out: str = "data/express/cache/modal",
@@ -221,7 +235,9 @@ if modal is not None:  # pragma: no cover - needs a Modal account
                 f"{split}: {meta['n_tokens']} tokens, layers {meta['layers']} x {meta['width']}, "
                 f"{meta['bytes'] / 1e9:.2f} GB, {meta['seconds']}s"
             )
-        result, head = train_head.remote(where, epochs)
+        result, head = train_head.remote(
+            where, epochs, {"dropout": dropout, "class_balance": class_balance}
+        )
         scores = result.get("dev_comments", {})
         print(f"macro-F1 {scores.get('macro_f1')}  micro-F1 {scores.get('micro_f1')}")
 

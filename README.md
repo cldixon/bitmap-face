@@ -317,19 +317,23 @@ convention (`data/express/head_tinyhost.json`):
 | Head on TinyHost (random weights), last token | 0.397 | 0.516 |
 | ... the same head, mean over tokens | 0.359 | 0.502 |
 | n-gram baseline | 0.500 | 0.580 |
+| Head on Qwen3.5-2B, last token | 0.510 | 0.595 |
+| ... the same head, mean over tokens | 0.470 | 0.570 |
 
 This measures the pipeline, not the idea. A random host's states record which
 tokens went by, not what they mean, so the head is a recurrent classifier over
 hashed word identities seen through a random network: it should land well
-above always-neutral and below n-grams, and it does. Whether a trained model's
-hidden states beat the n-gram row is the experiment this was built for, and it
-has not been run yet. Two things also differ from the baseline's protocol: the head is not
+above always-neutral and below n-grams, and it does. Qwen's
+hidden states do beat the n-gram row, narrowly (`data/express/head_qwen.json`):
+ahead on 14 of 17 labels, behind on neutral and on the two rare ones, smug and
+embarrassed. It is one run with one seed, and the gap has not been tested
+against chance. Two things also differ from the baseline's protocol: the head is not
 refitted on all of train after its threshold is chosen, and its output is one
 softmax mixture rather than a probability per label.
 
 **With a real model.** `Qwen/Qwen3.5-2B` now goes through the whole path, on a
-CPU and on a Modal T4. These runs are dummies, sized to show that the parts
-connect; dev is only the first 64 or 200 comments, so none of the scores belong
+CPU and on a Modal T4. The full run is in the table above. The runs below came
+first and are dummies, sized to show that the parts connect; dev is only the first 64 or 200 comments, so none of the scores belong
 in the table above:
 
 | Qwen3.5-2B, layers 8, 16, 24 | Macro-F1 | Micro-F1 |
@@ -342,7 +346,7 @@ The last two rows are the one thing learned. A third to a half of the energy in
 a Qwen state is the same at every token, and a head fed that made one face for
 good news and bad alike. The head now standardises each dimension by its
 statistics over the training tokens. The TinyHost numbers above were measured
-before that change. Whether Qwen beats the n-gram row needs the full run.
+before that change.
 
 **Talking to it** (`chat.py`). A message goes through the chat template, the host
 writes a reply, and each token's hidden states -- the ones already computed to
@@ -358,6 +362,8 @@ python -m bitmap_face.express.chat --head data/express/cache/head_qwen.pt
                                             # then http://127.0.0.1:4401/face32/chat.html
 modal run bitmap_face/express/modal_app.py --model Qwen/Qwen3.5-2B \
     --limit 64 --dev-limit 64 --epochs 1 --message "..."     # ~2 min, a few cents
+BITMAP_FACE_TIMEOUT_MINUTES=40 modal run bitmap_face/express/modal_app.py \
+    --model Qwen/Qwen3.5-2B --dropout 0.3 --class-balance 0.5   # the full run: ~25 min, $0.16
 
 python -m bitmap_face.express.train planted --epochs 8 --batch-size 16 --lr 3e-3   # ~20 s
 python -m bitmap_face.express.train goemotions --host tiny:256x4 --layers 0 2 4 \
