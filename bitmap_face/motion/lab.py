@@ -46,6 +46,15 @@ class Bench:
             device,
         )
 
+    def hear(self, path: Path) -> None:
+        """
+        Load the words: `states` (rows, 128), row 0 for no word, and for each frame of the
+        first copy of the recordings the rows `now` and `soon`, and `who` (see `words.py`).
+        """
+        with np.load(path) as z:
+            for k in ("states", "now", "soon", "who"):
+                setattr(self, k, torch.as_tensor(z[k], device=self.device))
+
     def places(self, n: int, frames: int, held: bool, seed: int) -> np.ndarray:
         """First frames of `n` random clips of `frames`, each from a different segment."""
         rng = np.random.default_rng(seed)
@@ -58,10 +67,13 @@ class Bench:
             [rng.integers(0, self.length[j] - frames + 1) for j in pick]
         )
 
+    def rows(self, places: np.ndarray, frames: int) -> torch.Tensor:
+        """Frame numbers (clips, frames); take them modulo len(now) to index the words."""
+        steps = torch.arange(frames, device=self.device)
+        return torch.as_tensor(places, device=self.device)[:, None] + steps
+
     def at(self, places: np.ndarray, frames: int):
-        idx = torch.as_tensor(places, device=self.device)[:, None] + torch.arange(
-            frames, device=self.device
-        )
+        idx = self.rows(places, frames)
         return self.codes[idx].long(), self.talk[idx].long()
 
 
@@ -254,6 +266,25 @@ def job_train(bench: Bench, runs: Path, out: Path, begin="clean", model=None, **
         "changes": {k: changes(bench, net, k == "held") for k in ("seen", "held")},
         "held": diagnose(bench, net),
     }
+
+
+def job_words(bench: Bench, runs: Path, out: Path, keep: int = 128) -> dict:
+    """Once: the language model's word states, cut to their `keep` widest directions."""
+    with np.load(runs.parent / "basis512.npz") as z:
+        center, scale, turn = (torch.as_tensor(z[k], device=bench.device) for k in z.files)
+    states = np.load(runs.parent / "words_states.npy", mmap_mode="r")
+    parts = []
+    for i in range(0, len(states), 50000):
+        x = torch.as_tensor(np.array(states[i : i + 50000]), device=bench.device).float()
+        parts.append(((x - center) / scale) @ turn[:, :keep])
+    x = torch.cat(parts)
+    spread = x[1:].std(0)
+    x = (x - x[1:].mean(0)) / spread[0].clamp(min=1e-6)  # wide directions stay wider
+    x[0] = 0  # no word
+    with np.load(runs.parent / "words.npz") as z:
+        tracks = {k: z[k] for k in ("now", "soon", "who")}
+    np.savez(out / "words.npz", states=x.half().cpu().numpy(), **tracks)
+    return {"shape": list(x.shape), "spread": (spread / spread[0])[::16].tolist()}
 
 
 def run(job: str, data: Path, meaning: Path, runs: Path, out: Path, args: dict) -> dict:
