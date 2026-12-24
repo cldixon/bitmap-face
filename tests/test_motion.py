@@ -58,7 +58,7 @@ def test_windows_stay_inside_their_segment():
         "held": np.array([False, False, True]),
     }
     rng = np.random.default_rng(0)
-    seq, _ = Windows(data, False, 11, "cpu").draw(500, rng)
+    seq = Windows(data, False, 11, "cpu").draw(500, rng)[0]
     assert (seq == seq[:, :1]).all()
     assert set(seq[:, 0, 0].tolist()) == {0, 1}
     assert (Windows(data, True, 11, "cpu").draw(50, rng)[0] == 2).all()

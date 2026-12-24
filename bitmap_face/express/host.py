@@ -313,6 +313,7 @@ class HFHost:
             attention_mask=mask.to(self.device).long(),
             output_hidden_states=True,
             use_cache=False,
+            logits_to_keep=1,  # nobody reads them, and all of them would dwarf the states
         )
         hidden = out.hidden_states
         if len(hidden) != self.n_layers + 1:

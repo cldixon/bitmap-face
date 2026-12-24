@@ -9,7 +9,11 @@ together.
 
 `talk` says whether the person is speaking during the frame being predicted: 0
 no, 1 yes, 2 not told. It is dropped at random in training, so the model also
-works untold. It is the only thing the model knows apart from past faces.
+works untold.
+
+`mood` says how expressive the face should be around that frame, in seven numbers
+(see `mood.py`). It is recorded in training and read from words later. Its layer
+starts at zero, so a model given moods for the first time moves as it did before.
 """
 
 from __future__ import annotations
@@ -38,6 +42,7 @@ class MotionConfig:
     #: Slots that say who this is (head, wear, extra), not what they are doing. They are
     #: copied from the last face: a character never seen in training must not melt.
     held: tuple[int, ...] = (0, 1, 11, 12, 13, 14)
+    moods: int = 0  # numbers in a mood; 0 for a model that takes none
 
 
 class Block(nn.Module):
@@ -90,12 +95,23 @@ class MotionModel(nn.Module):
         for m in self.modules():
             if isinstance(m, (nn.Embedding, nn.Linear)):
                 nn.init.normal_(m.weight, std=0.02)
+        self.mood_in = None
+        if cfg.moods:
+            self.mood_in = nn.Linear(cfg.moods, cfg.width)
+            nn.init.zeros_(self.mood_in.weight)
+            nn.init.zeros_(self.mood_in.bias)
 
-    def read(self, past: torch.Tensor, talk: torch.Tensor) -> torch.Tensor:
-        """(b, t, slots) codes and (b, t) talk-while-predicted -> (b, t, code_width)."""
+    def read(self, past, talk, mood=None) -> torch.Tensor:
+        """(b, t, slots) codes and (b, t) talk-while-predicted -> (b, t, code_width).
+
+        `mood` is (b, t, moods), a frame of NaN where it is not told.
+        """
         t = past.shape[1]
         x = self.frame_in(past + self.offset).sum(2) + self.talk(talk)
         x = x + self.when.weight[:t]
+        if mood is not None:
+            told = ~mood.isnan().any(-1, keepdim=True)
+            x = x + self.mood_in(mood.nan_to_num()) * told
         for block in self.time:
             x = block(x)
         return self.to_code(self.time_norm(x))
@@ -115,16 +131,17 @@ class MotionModel(nn.Module):
     def moving(self) -> list[int]:
         return [s for s in range(self.cfg.slots) if s not in self.cfg.held]
 
-    def forward(self, past, talk, target):
+    def forward(self, past, talk, target, mood=None):
         """Logits (b*t, slots, codes) for `target` (b, t, slots), the frame after each past one."""
-        state = self.read(past, talk).flatten(0, 1)
+        state = self.read(past, talk, mood).flatten(0, 1)
         return self._codes(state, target.flatten(0, 1)[:, :-1])
 
     @torch.no_grad()
-    def step(self, past, talk, temperature: float = 1.0, generator=None) -> torch.Tensor:
+    def step(self, past, talk, temperature=1.0, generator=None, mood=None) -> torch.Tensor:
         """Sample the next frame's codes (b, slots)."""
         c = self.cfg.context
-        state = self.read(past[:, -c:], talk[:, -c:])[:, -1]
+        mood = None if mood is None else mood[:, -c:]
+        state = self.read(past[:, -c:], talk[:, -c:], mood)[:, -1]
         known = past[:, 0, :0]
         for slot in range(self.cfg.slots):
             if slot in self.cfg.held:
@@ -139,17 +156,19 @@ class MotionModel(nn.Module):
         return known
 
     @torch.no_grad()
-    def roll(self, start, talk, temperature: float = 1.0, generator=None) -> torch.Tensor:
+    def roll(self, start, talk, temperature=1.0, generator=None, mood=None) -> torch.Tensor:
         """
-        Continue `start` (b, s, slots). `talk` (b, s + n) is per displayed frame;
-        returns the n new frames.
+        Continue `start` (b, s, slots). `talk` (b, s + n) and `mood`
+        (b, s + n, moods) are per displayed frame; returns the n new frames.
         """
         self.eval()
         seq = start
         s = start.shape[1]
         for i in range(talk.shape[1] - s):
             ahead = talk[:, 1 : s + i + 1]
-            seq = torch.cat([seq, self.step(seq, ahead, temperature, generator)[:, None]], 1)
+            feel = None if mood is None else mood[:, 1 : s + i + 1]
+            new = self.step(seq, ahead, temperature, generator, feel)
+            seq = torch.cat([seq, new[:, None]], 1)
         return seq[:, s:]
 
     def save(self, path, **extra) -> None:

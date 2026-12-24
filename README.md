@@ -491,3 +491,34 @@ hand-made drawings, where picking the closest existing face scores 90.
 Motion that starts as knobs skips the encoder (`wide/tokens.py`). On 40 half-minute clips
 of tracked people, faces come back 1.9 pixels off on average (half of the frames are exact),
 and 639 of 647 blinks survive.
+
+## Words that move the face
+
+`bitmap_face/motion/` animates a face from its own recent past. `words.py` and
+`mood.py` let what is being said drive it:
+
+```
+words --Qwen3.5-2B (frozen), layer 16--> a state per word
+      --mood.Reader--> mood: seven numbers, smile, brows, eyes, mouth, over about a second
+      --MotionModel--> the next face's codes
+```
+
+Feeding the states straight into the motion model did not help: the last face
+says far more about the next one than the words do. Words predict something
+slower, so the two halves are learned apart and meet at the mood, which can also
+be scaled or set by hand.
+
+On 256 clips of 20 seconds of people held out of training, the correlation
+between the generated face's average smile and the person's:
+
+| What sets the face | Smile |
+| --- | --- |
+| Mood read from their words | 0.50 |
+| Motion model alone | 0.32 |
+| Mood read only from who talks when | 0.13 |
+| Their recorded mood (how well a mood is acted out) | 0.98 |
+
+The gain over the motion model alone is 0.17 (95% interval 0.03 to 0.32).
+Frowns do not improve, and written angry lines come out smiling: the recordings
+are friendly conversations. Head movement is not tied to words. The recordings
+are of real people and are not in this repository.
