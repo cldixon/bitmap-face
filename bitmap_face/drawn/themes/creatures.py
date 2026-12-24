@@ -588,24 +588,33 @@ def _elephant(cv, f, r):
     a.lean()
     a.room = rx
     a.roof = y - ry + 1
-    a.eyes(y - 2.5, rx * 0.6, ("bead", "bead", "white"))
+    a.eyes(y - 3, rx * 0.6, ("bead", "bead", "white"))
     s = r.side("trunk")
-    ny = y + 1 + a.fy
+    ny = y - 1 + a.fy
     x = a.mid(ny)
-    a.mouth(y + ry * 0.62, 5.5, ("plain", "tongue"), 3.5)
-    curl = f.curve + 0.25 * r.wave(1)
-    end = 29.0 if curl < 0.3 else 24.0
-    path = [(x, ny), (x, ny + 6), (x + s * 1, min(ny + 11, 28)), (x + s * 5, min(end, ny + 13)),
-            (x + s * 8, min(end, ny + 13) - 2 - 5 * max(curl, 0))]  # fmt: skip
+    a.floor = y + ry - 3
+    a.mouth(y + ry * 0.42, min(6.5, rx - 2.5), ("plain", "tongue"), 3.0)
+    _trunk(cv, r, x, ny, s, min(y + ry + 5, 29.5), f.curve + 0.25 * r.wave(1))
+
+
+def _trunk(cv, r, x, y, s, end, curl):
+    """A slim trunk down the middle; the corners of the mouth show either side of it."""
+    lift = 4.5 * min(max(curl, -0.3), 1.0)
+    path = [(x, y), (x, end - 3), (x + s * 1.5, end), (x + s * 5, end - lift)]
     ink = np.zeros((32, 32), bool)
     for (x0, y0), (x1, y1) in itertools.pairwise(path):
         for t in np.linspace(0, 1, 9):
-            w = 2.6 if y0 < ny + 10 else 2.0
-            ink |= cv.ellipse_mask(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, w, w)
-    cv.shape(ink, dark, 1 - dark)
-    cv.px[ink & (np.abs(cv._ys - ny) < 2.6) & (np.abs(cv._xs - x) < 1.9)] = dark
-    for k in range(3):
-        cv.art(_near(x - 0.5), _near(ny + 3 + 2 * k), "##" if not dark else "..")
+            ink |= cv.ellipse_mask(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 1.7, 1.7)
+    halo = ink.copy()
+    halo[:, 1:] |= ink[:, :-1]
+    halo[:, :-1] |= ink[:, 1:]
+    cv.px[halo & (cv._ys > y + 2)] = 0
+    cv.shape(ink, 0, 1)
+    cv.px[ink & (np.abs(cv._ys - y) < 1.8) & (np.abs(cv._xs - x) < 1.2)] = 0
+    if r.chance("wrinkles", 0.6):
+        for k in (5, 8):
+            if y + k < end - 3:
+                cv.set(_near(x), _near(y + k), 1)
 
 
 @character("snail")
@@ -1302,7 +1311,7 @@ def _one_eye(cv, f, r):
     dark = int(r.chance("dark", 0.45))
     rx, ry = 11 * a.kx, 11 * a.ky
     y = a.y + 1.5
-    shape = r.pick("shape", ("ball", "pear", "blob"))
+    shape = r.pick("shape", ("pear", "blob"))
     foot = r.pick("feet", ("feet", "tentacles", "none"))
     if foot == "feet":
         for d in (-1, 1):
@@ -1311,17 +1320,13 @@ def _one_eye(cv, f, r):
         for i, d in enumerate((-8, -3, 3, 8)):
             x, sway = a.x + d * a.kx, r.wave(1.4, i / 4)
             cv.line([(x, y + ry * 0.6), (x, y + ry + 1), (x + sway, y + ry + 3)], thick=2)
-    horn = r.pick("horn", ("horns", "stalk", "tuft", "none"))
+    horn = r.pick("horn", ("stalk", "tuft", "none"))
     top = _near(y - ry)
-    if horn == "horns":
-        a.both("  #\n ##\n###\n###\n####", rx * 0.6, top - 1)
-    elif horn == "tuft":
+    if horn == "tuft":
         a.put("#   #  #\n # # #\n  ####\n  ###", 0, top - 3)
     elif horn == "stalk":
         a.both("###\n###\n #\n#\n#", 4, top - 3)
-    if shape == "ball":
-        m = a.ell(0, y, rx, ry)
-    elif shape == "pear":
+    if shape == "pear":
         m = a.ell(0, y + ry * 0.4, rx, ry * 0.62) | a.ell(0, y - ry * 0.2, rx * 0.84, ry * 0.8)
     else:
         m = a.slab(0, y, rx * 0.94, ry, 3)
@@ -1506,10 +1511,10 @@ def _envelope(cv, f, r):
         a.put(note, 0, top - 2 - up)
     cv.box(x0, top, x1, low, 0, 1)
     if kind != "open":
-        dip = top + ry * r.real("dip", 0.3, 0.42)
+        dip = top + ry * r.real("dip", 0.28, 0.38)
         cv.line([(x0, top), (a.x - 0.5, dip)])
         cv.line([(x1, top), (a.x + 0.5, dip)])
-    reach = r.whole("fold", 3, 6)
+    reach = max(2, _near(r.whole("fold", 2, 4) * kx))
     for d in (-1, 1):
         cv.line([(a.x + d * rx, low), (a.x + d * (rx - reach), low - reach)])
     if r.chance("stripes", 0.35):
@@ -1518,8 +1523,23 @@ def _envelope(cv, f, r):
     a.lean(low)
     a.room, a.floor = rx - 2, low - 2
     drop = 2 if kind != "open" else 0
-    a.eyes(y - 1.5 + drop, rx * (0.46 if kind != "open" else 0.36), ("bead", "tall", "shiny"))
+    before = cv.px.copy()
+    gap = rx * (0.46 if kind != "open" else 0.36)
+    a.eyes(y - 1.5 + drop, gap, ("bead", "tall", "shiny"), brows=kind == "open")
     a.mouth(y + 3.4 + drop * 0.6, 3.6, ("plain", "tongue", "tooth"), 4)
+    inside = (cv._ys > top + 1.5) & (cv._ys < low - 1.5) & (np.abs(cv._xs - a.x) < rx - 2.5)
+    _halo(cv, before, inside)
+
+
+def _halo(cv, before, where):
+    """A pixel of paper round what was drawn since `before`, so that fold lines stand off."""
+    new = cv.px != before
+    near = new.copy()
+    near[1:] |= new[:-1]
+    near[:-1] |= new[1:]
+    near[:, 1:] |= new[:, :-1]
+    near[:, :-1] |= new[:, 1:]
+    cv.px[(before == 1) & near & ~new & where] = 0
 
 
 @character("night_house")

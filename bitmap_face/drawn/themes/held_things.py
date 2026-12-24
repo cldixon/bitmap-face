@@ -634,7 +634,7 @@ def _leaf(cv, x, y, s) -> None:
 @prop("smelling_flower", replaces=("nose",), wants={**BESIDE, "turn_y": (-0.7, 0.3)})
 def _smell(cv, f, r):
     s = _side(f, r)
-    nx, ny = f.at(15.5 + 5 * s, 20)
+    nx, ny = f.at(15.5 + 7 * s, 20)
     nx, ny = nx + round(r.wave(0.6)) * s, ny + r.whole("low", 0, 2)
     ex = round(min(max(f.cx + s * (f.rx + 3), 3), 28))
     stem = [(nx + s, ny + 3), (nx + 4 * s, ny + 6), (ex, 28)]
@@ -681,53 +681,24 @@ def _gift(cv, f, r):
         _put(cv, x + s * (half + 1), y + tall - 3, " ##\n#..#\n ###\n#..#\n ##", s, clear=0)
 
 
+HANKIES = (
+    "#########\n#.......#\n #.#.#.#\n #.....#\n  #.#.#\n  #...#\n   #.#\n    #",
+    "#########\n#.......#\n #.....#\n ##...##\n  #...#\n  ##.##\n   #.#\n    #",
+    "    #\n   #.#\n  #...#\n #..#..#\n#..#.#..#\n #..#..#\n  #...#\n   #.#\n    #",
+)
+
+
 @prop("handkerchief", replaces=("extras",), wants={"head_w": (0.2, 0.8), "head_h": (0.0, 0.8)})
 def _hanky(cv, f, r):
+    """A cloth hung from a fist that dabs the outer corner of one eye, while the other runs."""
     s = r.side()
-    if r.chance("dab", 0.65):
-        _dab(cv, f, r, s)
-        return
-    x, y = f.at(15.5, 20)
-    y = min(y + round(abs(r.wave(1))), 23)
-    w, h = r.whole("w", 6, 8), r.whole("h", 9, 11)
-    points = [(x - w, y), (x - 2, y - 2), (x + 2, y - 2), (x + w, y)]
-    points += [(x + w - 1, y + h - 3), (x + w // 2, y + h - 1), (x, y + h - 3)]
-    points += [(x - w // 2, y + h - 1), (x - w + 1, y + h - 3)]
-    cv.oval(x, y + 3, w + 1.5, 6, edge=0)
-    cv.poly(points)
-    _cloth(cv, r, x, y + 3, w - 1.5, 3.5)
-    _put(cv, x + s * (w - 1), y + h - 2, FIST, s)
-    for k in (-1, 1):
-        if r.beat > 0.5:
-            cv.line([(x + k * (w + 4), y - 2), (x + k * (w + 6), y - 4)])
-
-
-def _cloth(cv, r, x, y, w, h) -> None:
-    """Folds, spots or a check, in a box round (x, y)."""
-    xs, ys = _grid(cv)
-    m = (np.abs(xs - x) <= w) & (np.abs(ys - y) <= h)
-    style = r.pick("cloth", ("folds", "dots", "dots"))
-    if style == "folds":
-        for i in (-1, 1):
-            cv.line([(x + i, y - h + 1), (x + i * 3, y + h - 1)])
-    else:
-        cv.px[m & ((xs - x) % 3 == 0) & ((ys - y) % 3 == 0)] = 1
-
-
-def _dab(cv, f, r, s) -> None:
-    """A corner of the cloth at one eye, while the other one runs."""
-    x, y = f.at(15.5 + 6 * s, 18)
-    x, y = x + s, min(y + round(r.wave(0.8)), 21)
-    cloth = [(x - 3 * s, y - 3), (x + 2 * s, y - 4), (x + 5 * s, y + 3), (x + 7 * s, y + 9)]
-    cloth += [(x + 2 * s, y + 8), (x - 2 * s, y + 10), (x - 3 * s, y + 4)]
-    cv.oval(x + s, y + 2, 5.5, 7, edge=0)
-    cv.poly(cloth)
-    dx, dy = (3, 2) if r.chance("small spots") else (2, 3)
-    for i in range(6):
-        cv.set(x + s * (i % 2 * dx - 1 + i // 2), y - 1 + i // 2 * dy)
-    _put(cv, x + 3 * s, y + 4, FIST, s, clear=1)
+    x, y = f.at(15.5 + 8 * s, 17)
+    y = min(y + round(r.wave(0.8)), 20)
+    _put(cv, x, y + 6, r.pick("cloth", HANKIES), s)
+    _put(cv, x, y, FIST, s)
     tx, ty = f.at(15.5 - 5 * s, 18)
-    cv.art(tx - 1, ty + round(5 * r.beat), " #\n###\n###", clear=1)
+    if r.chance("tear", 0.8):
+        cv.art(tx - 1, ty + round(5 * r.beat), " #\n###\n###", clear=1)
 
 
 @prop("folding_fan", replaces=("extras",), wants={"head_w": (0.1, 0.8), "head_h": (0.0, 0.8)})
@@ -976,6 +947,11 @@ def _key(cv, f, r):
         cv.line([(gx, gy - n), (gx, gy + n)])
 
 
+WANDS = (
+    " ###\n#####\n##.##\n#####\n ###",
+    "#####\n#####\n##.##\n#####\n#####",
+    " # #\n#####\n##.##\n ###\n  #",
+)
 BUBBLES = (
     " #\n#.#\n #",
     " ##\n#..#\n#..#\n ##",
@@ -984,26 +960,26 @@ BUBBLES = (
 )
 
 
-@prop("blowing_bubbles", replaces=("mouth", "extras"), wants={**BESIDE, "at_y": (0.0, 1.0)})
+@prop("blowing_bubbles", replaces=("mouth", "extras"), wants={**BESIDE, "at_y": (0.2, 1.0)})
 def _bubbles(cv, f, r):
     s = _side(f, r)
     mx, my = f.at(15.5 + 3 * s, 23)
     cv.oval(mx - s, my, 1.4, 1.5 + (f.open > 0.4), fill=1 if f.open > 0.2 else 0)
-    x = min(max(mx + 6 * s, 3), 28)
-    cv.line([(x, my + 3), (x + 2 * s, 31)], ink=0, thick=3)
-    cv.line([(x, my + 3), (x + 2 * s, 31)])
-    _put(
-        cv,
-        x,
-        my,
-        r.pick("ring", (" ###\n#...#\n#...#\n#...#\n ###", " # #\n#.#.#\n#...#\n #.#\n  #")),
-    )
-    n = r.whole("many", 2, 3)
-    for i in range(n):
-        up = (r.beat + i / n) % 1
-        art = BUBBLES[min(int(up * 6), r.whole(f"size{i}", 1, 3))]
-        bx = x + s * r.real(f"way{i}", 0, 4) + 1.2 * math.sin(6 * up + i)
-        _put(cv, bx, my - 5 - up * (my - 1), art, clear=1)
+    # the wand stands clear of the head, its ring level with the mouth, a fist at the foot
+    x = round(min(max(f.cx + s * (f.rx + 4), 4), 27))
+    stick = [(x, my + 3), (x, 27)]
+    cv.line(stick, ink=0, thick=3)
+    cv.line(stick)
+    _put(cv, x, my, r.pick("ring", WANDS))
+    _put(cv, x, 29, FIST, s)
+    for k in (2, 4):  # breath
+        cv.set(mx + s * k, my)
+    # bubbles leave the ring small and grow as they rise, drifting away from the face
+    for i in range(2):
+        up = (r.beat + i / 2) % 1
+        art = BUBBLES[1 if up < 0.2 else r.whole(f"size{i}", 2, 3)]
+        bx = x - s * up * r.real(f"way{i}", 2, 9) + round(math.sin(6 * up + i))
+        _put(cv, bx, my - 6 - up * max(my - 9, 4), art, clear=1)
 
 
 @prop("mask_on_a_stick", replaces=("eyes", "brows", "glasses"), wants={"head_w": (0.1, 0.8)})

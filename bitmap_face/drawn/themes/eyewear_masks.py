@@ -53,6 +53,14 @@ def band(f, out: float, up: float, down: float, dy: float = 0.0):
     return [(xl - out, yl - up), (xr + out, yr - up), (xr + out, yr + down), (xl - out, yl + down)]
 
 
+def glass(cv, lenses) -> None:
+    """Clear lenses with a crisp rim, and a pixel of air round them."""
+    for m in lenses:
+        cv.px[grow(m)] = 0
+    for m in lenses:
+        cv.shape(m, fill=None)
+
+
 def peep(cv, f, x, y, opened, size: float = 1.5, ink: int = 1) -> None:
     """A small eye of our own: a pupil that looks about, a dash when shut."""
     if opened < 0.25:
@@ -109,12 +117,13 @@ def curve(a, c, b, n: int = 12):
 @prop("monocle_on_chain", replaces=("glasses",))
 def _monocle(cv, f, r):
     s = r.side()
-    _, x, y, _ = eyes(f)[(s + 1) // 2]
+    _, x, y, opened = eyes(f)[(s + 1) // 2]
     rad = r.pick("rad", (4, 5, 5)) if f.sx > 0.85 else 4
-    cv.oval(x, y, rad, rad, fill=None)
+    glass(cv, [cv.ellipse_mask(x, y, rad + 0.4, rad + 0.4)])
     if r.chance("thick", 0.4):
-        cv.oval(x, y, rad + 1, rad + 1, fill=None)
-    cv.line([(x - rad + 2, y - rad + 3), (x - rad + 3, y - rad + 2)])  # a glint on the glass
+        cv.oval(x, y, rad + 1, rad + 1, fill=1)
+        cv.disc(x, y, rad - 0.8, ink=0)
+    peep(cv, f, x, y, opened, 1.6)
     start = (x + s * rad, y + 2)
     end = (f.cx + s * f.rx * 0.8, f.cy + f.ry * r.real("drop", 0.55, 0.85))
     sag = (start[0] + s * 2 + r.wave(1.5), end[1] + 3)
@@ -152,52 +161,56 @@ def _aviators(cv, f, r):
     arms(cv, f, 4 * k, lift=2)
 
 
-@prop("cat_eye_frames", replaces=("glasses", "brows"))
+@prop("cat_eye_frames", replaces=(*EYES, "brows"))
 def _cat_eye(cv, f, r):
     rad = lens_r(f, 5)
-    wing = r.whole("wing", 2, 3)
-    heavy = r.chance("heavy", 0.6)
+    wing, ry = r.whole("wing", 1, 3), rad - 1
+    lenses = []
     for s, x, y, _ in eyes(f):
-        ry = rad - 1
-        m = cv.ellipse_mask(x, y, rad, ry)
-        m |= poly_mask([(x, y - ry), (x + s * (rad + wing), y - ry - 2), (x + s * rad, y + 1)])
-        cv.shape(m, fill=None)
+        flick = [(x, y - ry), (x + s * (rad + wing), y - ry - 2), (x + s * rad, y + 1)]
+        lenses.append(cv.ellipse_mask(x, y, rad, ry) | poly_mask(flick))
+    glass(cv, lenses)
+    heavy = r.chance("heavy", 0.6)
+    for (s, x, y, opened), m in zip(eyes(f), lenses):
         if heavy:
-            cv.px[m & ~cv.ellipse_mask(x, y + 1, rad, ry)] = 1
-        if r.chance("gem", 0.5):
-            cv.set(x + s * (rad + wing - 2), y - ry - 1, 0)
+            cv.px[m & ~cv.ellipse_mask(x, y + 1, rad - 0.8, ry - 0.3)] = 1
+        if heavy and r.chance("gem", 0.5):
+            cv.set(x + s * (rad + wing - 2), y - ry, 0)
+        peep(cv, f, x, y + heavy, opened, 1.4)
     bridge(cv, f, rad - 1, -1)
     if r.chance("cord", 0.3):
         for s, x, y, _ in eyes(f):
-            dotted(cv, curve((x + s * rad, y), (x + s * (rad + 3), y + 8), (f.cx + s * 4, 31)))
+            side = f.cx + s * (f.rx - 2)
+            dotted(cv, curve((x + s * rad, y), (side, y + 3), (side - s, y + 9)))
     else:
         arms(cv, f, rad)
 
 
-@prop("reading_glasses_low", replaces=("glasses", "nose"))
+@prop("reading_glasses_low", replaces=(*EYES, "nose"))
 def _reading(cv, f, r):
     kind = r.pick("kind", ("half", "half", "round", "slim"))
-    drop = r.whole("drop", 4, 6)
-    w = max(3, lens_r(f, 4) - (kind == "round"))
-    ends = []
-    for s, x, y, _ in eyes(f):
-        x, y = x - s, y + drop
+    drop = max(4, round(r.pick("drop", (5, 5, 6)) * f.sy))
+    lenses, ends = [], []
+    for s, x, y, opened in eyes(f):
+        peep(cv, f, x, y - 1, opened, r.pick("eye", (1.2, 1.6)))  # looking over the top
+        y += drop
         if kind == "half":
-            m = cv.ellipse_mask(x, y - 1, w, 4) & (cv._ys >= y - 1)
+            m = cv.ellipse_mask(x, y - 1, 3.4, 3.4) & (cv._ys >= y - 1)
         elif kind == "round":
-            m = cv.ellipse_mask(x, y, w, w)
+            m = cv.ellipse_mask(x, y, 2.6, 2.6)
         else:
-            m = (np.abs(cv._xs - x) <= w) & (np.abs(cv._ys - y) <= 1.6)
-        cv.shape(m)
-        cv.set(x - 1, y + 1, 1)  # a fleck of light on the glass
-        ends.append((s, x + s * w, y - (kind != "round")))
+            m = (np.abs(cv._xs - x) <= 3) & (np.abs(cv._ys - y) <= 1)
+        lenses.append(m)
+        ends.append((s, x, y - (kind != "round")))
+    glass(cv, lenses)
+    if r.chance("dark", 0.25):
+        for m in lenses:
+            cv.shade(m, 0.5)
+            cv.shape(m, fill=None)
     (_, xl, yl), (_, xr, yr) = ends
-    cv.arc((xl + xr) / 2, (yl + yr) / 2, 1.5, 1.5, 180, 360)
+    cv.line([(xl + 3, yl), ((xl + xr) / 2, (yl + yr) / 2 - 1), (xr - 3, yr)])
     for s, x, y in ends:
-        cv.line([(x, y), (f.cx + s * (f.rx - 1), y - 3)])
-        if r.chance("cord", 0.4):
-            end = (f.cx + s * (f.rx - 1), y - 3)
-            dotted(cv, curve(end, (end[0] + s, 30), (f.cx + s * 3, 31)))
+        on_head(cv, f, [(x + s * 3, y), (f.cx + s * (f.rx - 1), y - 3)])
 
 
 @prop("glasses_on_forehead", replaces=("glasses", "hat"))
@@ -222,26 +235,28 @@ def _on_forehead(cv, f, r):
         cv.line([(xl + rad, yl - off), (xr - rad, yr - off)])
 
 
-@prop("taped_broken_glasses", replaces=("glasses",))
+@prop("taped_broken_glasses", replaces=EYES)
 def _taped(cv, f, r):
     square = r.chance("square", 0.6)
     rad = lens_r(f, 5)
     sag = r.side("sag")
-    for s, x, y, _ in eyes(f):
-        y += 1 if s == sag else 0
-        if square:
-            m = (np.abs(cv._xs - x) <= rad - 0.5) & (np.abs(cv._ys - y) <= 4)
-        else:
-            m = cv.ellipse_mask(x, y, rad, rad)
-        cv.shape(m, fill=None)
+    spots = [(s, x, y + (s == sag), opened) for s, x, y, opened in eyes(f)]
+    lenses = [
+        (np.abs(cv._xs - x) <= rad - 0.5) & (np.abs(cv._ys - y) <= 3.5)
+        if square
+        else cv.ellipse_mask(x, y, rad + 0.4, rad - 0.6)
+        for _, x, y, _ in spots
+    ]
+    glass(cv, lenses)
+    for s, x, y, opened in spots:
+        peep(cv, f, x, y + 1, opened, 1.3)
         if s == r.side("crack"):
             cx, cy = x + s * (rad - 1), y - 3
-            cv.line([(cx, cy), (cx - s * 2, cy + 1), (cx - s, cy + 3), (cx - s * 3, cy + 4)])
+            cv.line([(cx, cy), (cx - s * 2, cy + 1), (cx - s * 2, cy + 2)])
     arms(cv, f, rad)
     (_, xl, yl, _), (_, xr, yr, _) = eyes(f)
-    mx, my = (xl + xr) // 2, (yl + yr) // 2
-    tape = ".###.\n#.#.#\n##.##\n#.#.#\n.###." if r.chance("lump") else "####\n#.##\n##.#\n####"
-    cv.art(mx + 0.5, my, tape, anchor="centre", clear=1)
+    tape = "####\n#..#\n####\n#..#\n####" if r.chance("lump") else "#####\n#...#\n#####"
+    cv.art((xl + xr) / 2, (yl + yr) // 2, tape, anchor="centre", clear=1)
 
 
 @prop("cardboard_3d_glasses", replaces=EYES)
@@ -433,18 +448,18 @@ def _steamed(cv, f, r):
 
 @prop("bottle_bottom_glasses", replaces=EYES)
 def _bottle(cv, f, r):
-    rad = lens_r(f, 5)
-    rings = r.whole("rings", 1, 2)
-    heavy = r.chance("heavy", 0.5)
-    for s, x, y, opened in eyes(f):
-        cv.oval(x, y, rad, rad)
-        if heavy:
-            cv.oval(x, y, rad - 1, rad - 1)
-        for k in range(rings):
-            q = rad - 2 - k - heavy
-            if q >= 2:
-                cv.arc(x, y, q, q, 200 + 180 * k, 330 + 180 * k)
-        peep(cv, f, x, y, opened, 0.8 if opened < 0.9 else 1.2)
+    rad = lens_r(f, 5) + 0.4
+    heavy = r.pick("rim", (1.0, 1.6, 1.6, 2.2))
+    glint, brim = r.side("glint"), r.chance("brim", 0.3)
+    glass(cv, [cv.ellipse_mask(x, y, rad, rad) for _, x, y, _ in eyes(f)])
+    for _, x, y, opened in eyes(f):
+        cv.disc(x, y, rad)
+        cv.disc(x, y, rad - heavy, ink=0)
+        if heavy < 2 and rad > 5:
+            cv.line([(x + glint * 3, y - 1), (x + glint * 2, y - 2)])
+        if brim:  # a heavy bar along the top
+            cv.line([(x - 4, y - rad + 1), (x + 4, y - rad + 1)], thick=2)
+        peep(cv, f, x, y, opened, 0.6 if opened < 0.9 else 1.0)  # tiny, far behind the glass
     bridge(cv, f, rad - 1, -1)
     arms(cv, f, rad)
 
@@ -477,24 +492,29 @@ def _magnifier(cv, f, r):
     _big_eye(cv, f, x, y, opened, rad - 2.5)
 
 
-@prop("spyglass_to_eye", replaces=("glasses",), wants={"head_w": (0.0, 0.6)})
+@prop("spyglass_to_eye", replaces=("glasses",), wants={"head_w": (0.0, 0.3), "at_x": (-1.0, 1.0)})
 def _spyglass(cv, f, r):
-    s = r.side()
+    s = (1 if f.cx < 15.5 else -1) if abs(f.cx - 15.5) > 0.6 else r.side()
     _, x, y, _ = eyes(f)[(s + 1) // 2]
     n = r.whole("joints", 2, 3)
-    reach, drop = r.whole("reach", 10, 13), r.whole("drop", -3, 3)
-    drop += round(r.wave(0.6))  # an unsteady hand
-    for i in range(n):  # the far, fat joint first; the thin one at the eye last
-        t0, t1 = (n - 1 - i) / n, (n - i) / n
-        h = n + 0.5 - i
-        x0, x1 = x + s * reach * t0, x + s * reach * t1 + s
-        y0, y1 = y + drop * t0, y + drop * t1
-        tube = poly_mask([(x0, y0 - h), (x1, y1 - h), (x1, y1 + h), (x0, y0 + h)])
-        cv.px[grow(tube)] = 0
-        cv.shape(tube, fill=1 if i == n - 1 and r.chance("dark", 0.5) else 0)
-    ex, ey = x + s * (reach + 1), y + drop
-    cv.line([(ex, ey - n - 1), (ex, ey + n + 1)], thick=2)  # the brass rim at the far end
-    cv.box(x - s * 2, y - 2, x - s, y + 2, fill=1)  # the eyepiece, hard against the eye
+    room = (31 - x) if s > 0 else x
+    each = max(3, min(r.whole("each", 5, 7), room // n))
+    rise = r.pick("rise", (-1, 0, 0, 1))
+    dark = r.pick("dark", ("none", "tubes", "far", "near"))
+    joints = []
+    for i in range(n):  # the thin joint at the eye first, each one fatter than the last
+        x0, x1 = x + s * i * each, x + s * ((i + 1) * each - 1)
+        joints.append((x0, x1, y + rise * i, 4 - n + i + (n == 2)))
+    for x0, x1, yy, h in joints:
+        cv.box(x0 - s, yy - h - 1, x1 + s, yy + h + 1, fill=0, edge=None)
+    for i, (x0, x1, yy, h) in enumerate(joints):
+        black = dark == "tubes" or (dark == "far" and i == n - 1) or (dark == "near" and i == 0)
+        cv.box(x0, yy - h, x1, yy + h, fill=int(black))
+        if black:
+            cv.line([(x0 + s, yy - h + 1), (x1 - s, yy - h + 1)], ink=0)  # light on the brass
+    x0, x1, yy, h = joints[-1]
+    cv.box(x1 - s, yy - h - 1, x1, yy + h + 1, fill=1)  # the rim round the far lens
+    cv.box(x - s, y - 2, x - s * 2, y + 2, fill=1)  # the eyepiece, hard against the eye
 
 
 @prop("opera_glasses", replaces=(*EYES, "brows"), wants={"head_w": (0.3, 1.0)})
@@ -587,7 +607,7 @@ def _sleep_mask(cv, f, r):
 @prop("domino_mask", replaces=(*EYES, "brows"))
 def _domino(cv, f, r):
     rad = lens_r(f, 5)
-    kind = r.pick("kind", ("black", "black", "harlequin"))
+    kind = r.pick("kind", ("black", "black", "halves", "halves"))
     flare = r.whole("flare", 0, 2)
     (_, xl, yl, _), (_, xr, yr, _) = eyes(f)
     mx, my = (xl + xr) / 2, (yl + yr) / 2
@@ -601,12 +621,13 @@ def _domino(cv, f, r):
     on_head(cv, f, [(xl, yl), (f.cx - f.rx, yl - 1)])
     on_head(cv, f, [(xr, yr), (f.cx + f.rx, yr - 1)])
     cv.px[m] = 1
-    if kind == "harlequin":
-        inner = m & ~region(lambda p: p.shape(m, fill=None))
-        cv.px[inner & ((cv._xs.astype(int) // 2 + cv._ys.astype(int) // 2) % 2 == 0)] = 0
+    if kind == "halves":
+        cv.px[m & ((cv._xs - mx) * r.side("pale") > 0)] = 0
+        cv.shape(m, fill=None)
     for _, x, y, opened in eyes(f):
-        hole = cv.ellipse_mask(x, y, min(3, rad - 1.5), max(0.6, 2.4 * opened))
-        cv.px[hole] = 0
+        wide, tall = min(3, rad - 1.5), max(0.6, 2.4 * opened)
+        cv.px[cv.ellipse_mask(x, y, wide + 1, tall + 1)] = 1
+        cv.px[cv.ellipse_mask(x, y, wide, tall)] = 0
         if opened >= 0.25:
             peep(cv, f, x, y, opened, 1.1)
 
@@ -636,32 +657,35 @@ def _blindfold(cv, f, r):
     cv.oval(kx, ky, 1.5, 1.5, fill=1)
 
 
+SEEDS = {
+    "six": ".#.#.\n.....\n#...#\n.....\n.#.#.",
+    "three": "..#..\n..#..\n.....\n.#.#.\n#...#",
+    "four": "#...#\n.#.#.\n.....\n.#.#.\n#...#",
+}
+
+
 def _slice(cv, x, y, rad, seeds):
-    cv.disc(x, y, rad + 1, ink=0)
-    cv.oval(x, y, rad, rad)
-    cv.oval(x, y, rad - 0.8, rad - 0.8, fill=None)  # the skin
-    n = {"three": 3, "four": 4, "six": 6}[seeds]
-    q = 1.5 if n < 6 else rad - 2.6
-    for k in range(n):
-        a = k * 2 * np.pi / n - np.pi / 2
-        cv.set(round(x + q * np.cos(a)), round(y + q * np.sin(a)))
+    cv.disc(x, y, rad + 1.2, ink=0)
+    cv.disc(x, y, rad + 0.2)  # dark skin
+    cv.disc(x, y, rad - 0.9, ink=0)
+    cv.art(x, y, SEEDS.get(seeds, ".#.\n...\n#.#"), anchor="centre")
 
 
-@prop("cucumber_slices", replaces=(*EYES, "brows"))
+@prop("cucumber_slices", replaces=(*EYES, "brows", "hat"))
 def _cucumber(cv, f, r):
-    rad = max(4, lens_r(f, r.pick("rad", (4, 5))))
-    seeds = r.pick("seeds", ("three", "four", "six"))
+    rad = lens_r(f, r.pick("rad", (4, 5, 5)))
+    seeds = r.pick("seeds", sorted(SEEDS)) if rad >= 5 else "small"
+    top = f.cy - f.ry
+    wrap = f.head & (cv._ys < top + 5 * f.sy)  # hair up in a towel, for a proper rest
+    cv.shape(wrap)
+    x, lean = f.cx, r.side("lean")
+    for k in (-1, 0, 1):
+        on_mask(cv, wrap, [(x + 5 * k, top + 5 * f.sy), (x + 5 * k + lean * 4, top)])
     for s, x, y, opened in eyes(f):
-        if opened > 0.8:  # wide awake: the slice has slipped and the eye peeps over it
+        slip = round(min(1.0, max(0.0, opened - 0.75) * 4) * 5) if s == r.side("slips") else 0
+        if slip > 3:  # wide awake: one has slid down and the eye peeps over it
             peep(cv, f, x, y - 1, opened, 1.6)
-            _slice(cv, x + s * 2, y + 5, rad, seeds)
-        else:
-            _slice(cv, x, y, rad, seeds)
-    if r.chance("towel", 0.5):
-        top = f.cy - f.ry
-        wrap = f.head & (cv._ys < top + 4 * f.sy + 1)
-        cv.shape(wrap)
-        cv.px[wrap & (cv._ys.astype(int) % 2 == 0) & ~region(lambda p: p.shape(wrap, None))] = 1
+        _slice(cv, x + s * (slip // 2), y + 1 + slip, rad, seeds)
 
 
 @prop("welding_visor", replaces=(*EYES, "brows", "hat"))
@@ -708,12 +732,12 @@ def _welding(cv, f, r):
 @prop("surgical_mask", replaces=("mouth", "nose"))
 def _surgical(cv, f, r):
     kind = r.pick("kind", ("pleats", "pleats", "valve", "dots", "smile"))
-    tl, tr = f.at(7.5, 17), f.at(23.5, 17)
+    tl, tr = f.at(7.5, 18), f.at(23.5, 18)
     bl, br = f.at(9.5, 27), f.at(21.5, 27)
     drop = round(2 * f.open)
-    nose = f.at(15.5, 16)
+    nose = f.at(15.5, 17)
     for a, b, s in ((tl, bl, -1), (tr, br, 1)):  # loops to the ears
-        ear = (f.cx + s * f.rx, a[1] - 2)
+        ear = (f.cx + s * f.rx, a[1] - 1)
         on_head(cv, f, [a, ear])
         on_head(cv, f, [(b[0], b[1] - 2), (ear[0], ear[1] + 3)])
     m = poly_mask([tl, nose, tr, (br[0], br[1] + drop), (bl[0], bl[1] + drop)])
@@ -770,53 +794,46 @@ def _bandana(cv, f, r):
     cv.art(kx, ky, ".##.\n####\n####\n#..#\n#..#", anchor="centre")
 
 
-PLASTER = ".#########.\n#..#.#.#..#\n#..##.##..#\n.#########."
-PLASTER_SLANT = " ##     \n#..#    \n#..##   \n ##.##  \n  ##.## \n   ##..#\n    #..#\n     ## "
+PLASTER = ".#########.\n#...#.#...#\n#...#.#...#\n.#########."
+PLASTER_SPOTTED = ".#########.\n#.#.#.#.#.#\n#..#.#.#..#\n.#########."
+PLASTER_SLANT = " ##   \n#..#  \n#.#.# \n #.#.#\n  #..#\n   ## "
 
 
 @prop("nose_plaster", replaces=("nose",))
 def _plaster(cv, f, r):
-    kind = r.pick("kind", ("across", "across", "slant", "cross"))
-    x, y = f.at(15.5, 17)
-    x += r.whole("off", -1, 1)
-    flip = r.chance("flip")
-    if kind == "across":
-        art = PLASTER if f.sx > 0.85 else "\n".join(row[1:-1] for row in PLASTER.split("\n"))
-        cv.art(x, y, art, anchor="centre", clear=1)
+    kind = r.pick("kind", ("across", "spotted", "slant", "slant"))
+    x, y = f.at(15.5, 18)
+    if kind == "slant":
+        cv.art(x, y, PLASTER_SLANT, anchor="centre", clear=1, flip=r.chance("flip"))
     else:
-        cv.art(x, y, PLASTER_SLANT, anchor="centre", clear=1, flip=flip)
-        if kind == "cross":
-            cv.art(x, y, PLASTER_SLANT, anchor="centre", flip=not flip)
+        art = PLASTER if kind == "across" else PLASTER_SPOTTED
+        if f.sx < 0.85 or r.chance("short", 0.3):
+            art = "\n".join(row[0] + row[2:-2] + row[-1] for row in art.split("\n"))
+        cv.art(x, y, art, anchor="centre", clear=1)
     if r.chance("sore", 0.3):  # it still smarts
-        cv.line([(x + 6, y - 4), (x + 7, y - 5)])
-        cv.line([(x + 7, y - 2), (x + 9, y - 2)])
+        s = r.side("sore side")
+        out = round(r.wave(0.6))
+        cv.line([(x + s * (8 + out), y - 1), (x + s * (9 + out), y - 2)])
+        cv.line([(x + s * (8 + out), y + 1), (x + s * (9 + out), y + 1)])
 
 
 @prop("clown_nose", replaces=("nose",))
 def _clown_nose(cv, f, r):
     kind = r.pick("kind", ("black", "black", "black", "ring", "tone"))
-    x, y = f.at(15.5, 17.5)
-    rad = r.pick("rad", (3.2, 3.8, 4.4)) * min(1.0, f.sx + 0.1)
-    honk = r.chance("honk", 0.35) and r.beat < 0.5
-    rx, ry = (rad + 0.6, rad - 0.6) if honk else (rad, rad)
+    x, y = f.at(15.5, 18)
+    rad = r.pick("rad", (2.5, 3.2, 3.6)) * min(1.0, f.sx + 0.15)
+    squash = r.wave(0.5) if rad > 3 and r.chance("honk", 0.5) else 0
+    rx, ry = rad + squash, rad - squash
     if r.chance("string", 0.3):
         for s in (-1, 1):
-            on_head(cv, f, [(x, y), (f.cx + s * f.rx, y - 3)])
+            on_head(cv, f, [(x + s * rx, y), (f.cx + s * f.rx, y - 1)])
     cv.px[cv.ellipse_mask(x, y, rx + 1.1, ry + 1.1)] = 0
     m = cv.ellipse_mask(x, y, rx, ry)
     cv.shape(m, fill=1 if kind == "black" else 0)
     if kind == "tone":
         cv.shade(m & (cv._xs + cv._ys > x + y), 0.5)
         cv.shape(m, fill=None)
-    if kind == "black":
-        cv.set(x - 1, y - 1, 0)
-        cv.set(x - 1, y - 2, 0) if rad > 3 else None
-    elif kind == "ring":
-        cv.arc(x, y, rx - 2, ry - 2, 180, 270)
-    if honk:
-        for s in (-1, 1):
-            cv.line([(x + s * (rx + 2), y - 1), (x + s * (rx + 3), y - 2)])
-            cv.line([(x + s * (rx + 2), y + 1), (x + s * (rx + 3), y + 2)])
+    cv.set(x - 1, y - 1, int(kind != "black"))
 
 
 WHISKERS = {
@@ -826,11 +843,12 @@ WHISKERS = {
 }
 
 
-@prop("false_nose_moustache", replaces=("glasses", "nose", "brows"))
+@prop("false_nose_moustache", replaces=(*EYES, "nose", "brows"))
 def _false_nose(cv, f, r):
     rad = lens_r(f, 5)
-    for s, x, y, _ in eyes(f):
-        cv.oval(x, y, rad, rad, fill=None)
+    glass(cv, [cv.ellipse_mask(x, y, rad + 0.4, rad + 0.4) for _, x, y, _ in eyes(f)])
+    for s, x, y, opened in eyes(f):
+        peep(cv, f, x + s, y, opened, 1.3)
         lift = round((f.raise_l if s < 0 else f.raise_r) * 1.5)
         top = y - rad - 1 - lift
         cv.line([(x - s * 3, top), (x + s * 3, top - 1)], thick=2)

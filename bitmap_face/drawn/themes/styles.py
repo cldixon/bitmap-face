@@ -7,6 +7,7 @@ face first and turning that region over, so black never has to be special-cased.
 Effects that suit any face are props that work on the finished pixels.
 """
 
+import copy
 import math
 from itertools import pairwise
 
@@ -262,7 +263,9 @@ def _cross_hatched(cv, f, r):
     if r.chance("flat", 0.3):
         lines, cross = y % 3 == 0, x % 3 == 0
     ink = (cv.px == 1) & f.head & ~_rim(f.head)
-    inside = f.head & ~_grow(ink)
+    u, v = _uv(cv, f)
+    face = (np.abs(u) < 0.62) & (v > -0.55) & (v < 0.25) | (np.abs(u) < 0.5) & (v > 0) & (v < 0.7)
+    inside = f.head & ~_grow(ink, 2) & ~(face & _grow(ink, 4))
     cv.px[inside & (d > 0) & lines] = 1
     cv.px[inside & (d > 0.45) & cross] = 1
     ground = cv._ys > f.cy + f.ry * 0.6
@@ -663,31 +666,32 @@ def _scattered_features(cv, f, r):
     """Nothing is where it belongs, but it all still works."""
     cv.shape(f.head)
     plan = r.pick("plan", (
-        ((8, 9), (22, 18), (20, 8), (11, 23)),
-        ((22, 8), (9, 20), (10, 9), (21, 22)),
-        ((9, 15), (16, 7), (23, 14), (16, 24)),
-        ((15, 13), (23, 22), (8, 12), (11, 23)),
-        ((8, 22), (22, 20), (16, 20), (15, 9)),
-        ((21, 23), (9, 8), (21, 15), (10, 19)),
+        ((9, 10), (21, 16), (20, 8), (11, 23)),
+        ((10, 16), (22, 10), (10, 8), (19, 23)),
+        ((8, 12), (20, 9), (22, 17), (12, 22)),
+        ((11, 9), (23, 13), (8, 17), (19, 22)),
+        ((9, 14), (20, 11), (14, 6), (20, 22)),
     ))  # fmt: skip
     spots = []
     for i, (x, y) in enumerate(plan):
         bob = round(r.wave(0.8, i / 4)) if r.chance("adrift", 0.6) else 0
-        x, y = f.at(x + r.whole(f"jx{i}", -1, 1), y + r.whole(f"jy{i}", -1, 1))
+        x, y = f.at(x + r.whole(f"jx{i}", -1, 1), y + r.whole(f"jy{i}", 0, 1))
         spots.append((x, y + bob))
     kinds = r.pick(
-        "kinds", (("ring", "solid"), ("solid", "bar"), ("half", "wide"), ("ring", "ring"))
+        "kinds", (("ring", "solid"), ("solid", "solid"), ("solid", "ring"), ("ring", "ring"))
     )
     for k, (x, y), kind in zip((-1, 1), spots, kinds):
-        size = r.real(f"size{k}", 2.2, 4.0)
+        size = r.real(f"size{k}", 2.2, 3.4)
         _eye(cv, f, k, x, y, size, size, kind=kind)
-        if r.chance(f"brow{k}", 0.6):
-            _brow(cv, f, k, x, y - round(size) - 2)
+        _brow(cv, f, k, x, y - round(size) - 2)
     x, y = spots[2]
-    cv.art(x, y, r.pick("nose", ("  #\n #\n#\n###", "###\n # \n#", " ## \n#..#\n ## ", "#\n##\n#.#\n###")),
-           anchor="centre")  # fmt: skip
+    nose = r.pick("nose", ("  #\n #\n#\n###", " #\n #\n##", "#\n#\n##", "#\n #\n##"))
+    cv.art(x, y, nose, anchor="centre")
     x, y = spots[3]
-    _mouth(cv, f, x + 0.5, y, half=2.5 + 2 * f.width, kind="teeth")
+    lean = r.side("mouth lean") * r.real("mouth tilt", 0.5, 1.5)
+    askew = copy.copy(f)
+    askew.skew = f.skew + lean
+    _mouth(cv, askew, x + 0.5, y, half=3 + 2 * f.width, kind="teeth")
 
 
 @character("mismatched_eyes")
@@ -768,13 +772,12 @@ def _patchwork_head(cv, f, r):
         cv.px[seam] = 0
         cv.px[seam & (np.abs(d + 0.5) <= 0.5)] = 1
         cv.px[seam & (along % 4 == 0)] = 1
-    _over(cv, lambda c: _bold_features(c, f, r))
+    _over(cv, lambda c: _bold_features(c, f, r), clear=2)
 
 
 @prop("cracked_china")
 def _cracked_china(cv, f, r):
     s, inside = r.side(), f.head & ~_rim(f.head)
-    keep = _grow((cv.px == 1) & inside)
     if r.chance("chip", 0.6):
         t = math.radians(-90 - s * r.whole("chip at", 30, 65))
         cx, cy = f.cx + f.rx * math.cos(t), f.cy + f.ry * math.sin(t)
@@ -785,17 +788,26 @@ def _cracked_china(cv, f, r):
         away = 2.5 + r.wave(0.8)
         shard = r.pick("shard", (" ##\n##", "##\n#", "#\n##"))
         cv.art(cx + away * math.cos(t), cy + away * math.sin(t), shard, s < 0, anchor="centre")
-    a = math.radians(-90 + s * r.pick("from", (4, 10, 16, 55, 65)))
-    x, y = f.cx + f.rx * math.cos(a), f.cy + f.ry * math.sin(a)
-    pts, crack = [(x, y)], Pen(32)
-    for i in range(r.whole("reach", 4, 8)):
-        x += s * (r.real(f"side{i}", 1.0, 2.8) * (-1) ** i - 0.2)
-        y += r.real(f"down{i}", 2, 3.4)
-        pts.append((x, y))
-        if i == 1:
-            way = r.side("twig")
-            crack.line([(x, y), (x + 2 * way, y + 1), (x + 3 * way, y + 4), (x + 6 * way, y + 5)])
-    crack.line(pts)
+    _cracks(cv, f, r, s, _grow((cv.px == 1) & inside, 2))
+
+
+def _cracks(cv, f, r, s, keep):
+    """Forked cracks in from the rim, through the open parts of the face and never the features."""
+    crack = Pen(32)
+    starts = r.pick("from", ((-90, 40), (-75, 150), (-105, 25), (-60, 180), (-120, 95)))
+    for n, deg in enumerate(starts[: r.whole("cracks", 1, 2) + 1]):
+        a = math.radians(-90 + s * (deg + 90))
+        x, y = f.cx + f.rx * math.cos(a), f.cy + f.ry * math.sin(a)
+        ux, uy = -math.cos(a), -math.sin(a)
+        pts = [(x, y)]
+        for i in range(r.whole(f"reach{n}", 3, 5)):
+            jog = r.real(f"jog{n}{i}", 1.0, 2.2) * (-1) ** i
+            x, y = x + 2.4 * ux - jog * uy, y + 2.4 * uy + jog * ux
+            pts.append((x, y))
+            if i == 1:
+                way = r.side(f"twig{n}")
+                crack.line([(x, y), (x - 3 * way * uy + ux, y + 3 * way * ux + uy)])
+        crack.line(pts)
     cv.px[(crack.px == 1) & f.head & ~keep] = 1
 
 

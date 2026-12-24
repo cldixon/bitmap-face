@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from bitmap_face.drawn.kit import character, prop
 
 RIGHT = {"at_x": (-1.0, -0.8), "head_w": (0.0, 0.3)}  # the head goes left: room on the right
@@ -146,49 +148,58 @@ def _pucker(cv, x: int, y: int, open_: float) -> None:
 def _flute(cv, f, r):
     mx, my = f.at(15.5, 22.5)
     s = r.side()
-    kind = r.pick("kind", ("flute", "flute", "pipes"))
     _pucker(cv, mx, my - 1, f.open)
-    if kind == "pipes":
-        n = r.whole("pipes", 4, 6)
-        for i in range(n):
-            x = mx + s * (2 * i - n)
-            cv.box(x, my + 1, x + 2 * s, my + 5 + r.whole("short", 1, 2) * (n - i) // 2)
-        cv.line([(mx - s * n, my + 3), (mx + s * n, my + 3)])
-    else:
-        n = r.whole("len", 16, 22)
-        cv.box(mx - 4 * s, my, mx + s * n, my + 4, fill=0, edge=None)
-        cv.box(mx - 3 * s, my + 1, mx + s * n, my + 3)
-        cv.box(mx - 3 * s, my + 1, mx - 2 * s, my + 3, fill=1)
-        step = r.whole("keys", 3, 4)
-        for i in range(5, n - 1, step):
-            cv.set(mx + s * i, my + 2)
+    n = r.whole("len", 16, 22)
+    dark = r.chance("dark", 0.4)
+    cv.box(mx - 4 * s, my, mx + s * n, my + 4, fill=0, edge=None)
+    cv.box(mx - 3 * s, my + 1, mx + s * n, my + 3, fill=1 if dark else 0)
+    cv.box(mx - 3 * s, my + 1, mx - 2 * s, my + 3, fill=1)
+    step = r.whole("keys", 3, 4)
+    pressed = int(r.beat * 4)
+    for i in range(5, n - 1, step):
+        cv.set(mx + s * i, my + 2, 0 if dark else 1)
+        if (i // step) % 4 != pressed:
             cv.line([(mx + s * i, my), (mx + s * (i + 1), my)])
     _notes(cv, f, r, f.cx + s * (f.rx + 3), my - 8, s)
 
 
 VIOLIN = """
-  #####   ###
- #############
-###############
-###############
-###############
- #############
-  #####   ###
+  #####    ###
+ #.....#  #...#
+#.......##.....#
+#...##...#.....#
+#..............#
+#...##...#.....#
+#.......##.....#
+ #.....#  #...#
+  #####    ###
+"""
+VIOLIN_DARK = """
+  #####    ###
+ #######  #####
+################
+####..###.######
+#...............
+####..###.######
+################
+ #######  #####
+  #####    ###
 """
 
 
 @prop("violin_chin", wants=BELOW)
 def _violin(cv, f, r):
     s = r.side()
-    x, y = round(f.cx) - s * r.whole("in", 1, 4), _chin(f) + r.whole("low", 0, 1)
-    d = round(r.wave(2))
-    bx, lean = x + 9 * s, r.whole("lean", 2, 4)
-    _rod(cv, [(bx - s * lean - s * d, y + 7 + d), (bx + s * lean - s * d, y - 8 + d)])
-    cv.art(x, y, _hollow(VIOLIN) if r.chance("light", 0.3) else VIOLIN, anchor="centre", clear=1)
-    cv.line([(x - 5 * s, y), (x + 7 * s, y)], ink=0)
-    end = (x + s * 20, y - r.whole("rise", 0, 2))
-    cv.line([(x + 8 * s, y), end], thick=2)
-    cv.box(end[0] - 3 * s, end[1] - 1, end[0] - 2 * s, end[1] + 2, fill=1)
+    x, y = round(f.cx) - s * r.whole("in", 3, 6), min(27, _chin(f) + 4)
+    end = (x + s * 22, y - r.whole("rise", 1, 4))
+    _rod(cv, [(x + 7 * s, y), end], thick=2)
+    cv.disc(end[0] - s, end[1], 1.5)
+    art = VIOLIN if r.chance("light") else VIOLIN_DARK
+    cv.art(x, y, art, flip=s < 0, anchor="centre", clear=1)
+    d, lean = r.wave(2), r.whole("lean", 6, 9)  # the bow
+    lo, hi = (x + s * (9 - d), 31), (x + s * (9 + lean - d), y - 10)
+    _rod(cv, [lo, hi])
+    cv.disc(hi[0], hi[1], 0.8)
 
 
 @prop("trumpet_blast", replaces=("mouth",), wants=RIGHT)
@@ -201,8 +212,9 @@ def _trumpet(cv, f, r):
     flare = r.whole("flare", 4, 5)
     if kind == "horn":
         cv.poly([(x0, my), (b, my - flare), (b, my + flare + 1), (x0, my + 1)], fill=0)
-        for x in range(x0 + 3 * s, b, 3 * s):
-            cv.set(x, my)
+        for x in (x0 + 5 * s, b - 2 * s):  # two bands
+            half = flare * abs(x - x0) / abs(b - x0)
+            cv.line([(x, my - half), (x, my + half + 1)])
         return
     cv.box(x0 - s, my - 1, x1 + s, my + 2, fill=0, edge=None)
     cv.box(x0 + s, my, x1, my + 1, fill=1)
@@ -226,12 +238,10 @@ def _guitar_body(cv, r, kind: str, x: int, y: int, s: int) -> None:
         cv.oval(x, y, 5.5, 5.5)
         cv.shade(cv.ellipse_mask(x, y, 4, 4), 0.25)
         cv.oval(x, y, 4.4, 4.4, fill=None)
-    elif kind == "electric":
-        cv.poly(
-            [(x - 7 * s, y - 3), (x - s, y - 6), (x + 3 * s, y - 2), (x + 6 * s, y - 6),
-             (x + 5 * s, y + 5), (x - 6 * s, y + 6)], fill=1,
-        )  # fmt: skip
-        cv.box(x - s, y, x + s, y + 1, fill=0, edge=None)
+    elif kind == "pale":
+        cv.shape(cv.ellipse_mask(x, y, 5.4, 5.4) | cv.ellipse_mask(x + 5 * s, y - 1, 3.8, 3.8))
+        cv.disc(x + 3 * s, y - 1, 1.8)
+        cv.line([(x - 2 * s, y - 1), (x - 2 * s, y + 2)])
     else:
         cv.disc(x, y, r.real("lower", 4.8, 5.6))
         cv.disc(x + 5 * s, y - 1, 3.8)
@@ -244,7 +254,7 @@ def _guitar(cv, f, r):
     cx, y = round(f.cx), min(_chin(f) + 2, 26)
     bx = cx - s * r.whole("body", 5, 8)
     end = (cx + 17 * s, y - r.whole("rise", 5, 9))
-    kind = r.pick("kind", ("classic", "classic", "banjo", "electric"))
+    kind = r.pick("kind", ("classic", "classic", "banjo", "pale"))
     _rod(cv, [(bx, y), end], thick=2)
     for i in (2, 4):  # tuning pegs
         cv.box(end[0] - s * i, end[1] - 1, end[0] - s * i, end[1] + 3, fill=1)
@@ -275,6 +285,13 @@ def _drum(cv, f, r):
 
 # -- sport -------------------------------------------------------------------
 
+BALL_SEAM = """
+ ###
+#..##
+#.#.#
+##..#
+ ###
+"""
 SHUTTLE = """
 #.#.#
 #.#.#
@@ -284,30 +301,33 @@ SHUTTLE = """
 """
 
 
-@prop("racket_behind", under=True, wants={"head_w": (0.0, 0.3), **ABOVE})
+@prop(
+    "racket_behind",
+    under=True,
+    wants={"head_w": 0, "head_h": (0.0, 0.3), "at_x": (-1.0, -0.8), "at_y": (0.8, 1.0)},
+)
 def _racket(cv, f, r):
-    s, _, _ = _room(f)
-    cx, top = round(f.cx), _top(f)
+    s, _, b = _room(f)
     kind = r.pick("kind", ("tennis", "tennis", "badminton", "paddle"))
     bob = round(r.wave(1))
-    x, y = cx + s * r.whole("out", 8, 10), top - r.whole("up", 0, 2)
+    x, y = b - 5 * s, 7 + bob
+    grip = y + r.whole("long", 13, 16)
+    if kind != "paddle":
+        cv.line([(x, y), (x, grip)], thick=2 if kind == "tennis" else 1)
     if kind == "paddle":
-        cv.line([(x, y), (cx, f.cy)], thick=2)
-        cv.disc(x, y, 5.2)
-        cv.oval(cx - 9 * s, top - 3 + bob, 1.6, 1.6)
-        return
-    rx, ry = (3.6, 4.6) if kind == "badminton" else (r.whole("rx", 4, 5), 6)
-    if kind == "badminton":
-        x, y = x + s, y - 1
-    cv.line([(x, y), (cx, f.cy)], thick=2 if kind == "tennis" else 1)
-    cv.oval(x, y, rx, ry)
-    strings = (cv._xs.astype(int) % 3 == 0) | (cv._ys.astype(int) % 3 == 0)
-    cv.px[cv.ellipse_mask(x, y, rx - 1, ry - 1) & strings] = 1
-    if kind == "badminton":
-        cv.art(cx - 9 * s, top - 3 + bob, SHUTTLE, anchor="centre")
+        cv.box(x - 1, y, x + 1, grip, fill=1)
+        cv.oval(x, y - 1, 4.6, 4.6, fill=1)
     else:
-        cv.oval(cx - 9 * s, top - 3 + bob, 2.2, 2.2)
-        cv.arc(cx - 9 * s - 2, top - 3 + bob, 2, 2.4, -50, 50)
+        rx, ry = (4, 5) if kind == "badminton" else (5, 6.4)
+        cv.oval(x, y - 1, rx, ry)
+        strings = ((cv._xs - x).astype(int) % 2 == 0) & ((cv._ys - y).astype(int) % 2 == 0)
+        if r.chance("net"):
+            strings = ((cv._xs - x).astype(int) % 3 == 0) | ((cv._ys - y).astype(int) % 3 == 0)
+        cv.px[cv.ellipse_mask(x, y - 1, rx - 1, ry - 1) & strings] = 1
+    _fist(cv, x, grip)
+    bx, by = round(f.cx) - 4 * s, max(3, _top(f) - 4) - bob
+    ball = {"badminton": SHUTTLE, "tennis": BALL_SEAM}.get(kind, " ##\n#..#\n#..#\n ##")
+    cv.art(bx, by, ball, anchor="centre")
 
 
 def _ball_pattern(cv, kind: str, x: int, y: int, n: float) -> None:
@@ -452,14 +472,6 @@ FISH = """
  ###
 #.#.#
 """
-BOOT = """
- ###
- #.#
- #.#
- #.###
- #....#
- ######
-"""
 FLOAT = """
   #
   #
@@ -476,14 +488,14 @@ FLOAT = """
 def _fishing(cv, f, r):
     s, hx, b = _room(f)
     tip = (b - 3 * s, r.whole("tip", 1, 3))
-    base = (hx - 10 * s, 31)
+    base = (hx - 5 * s, 31)
     bend = ((base[0] + tip[0]) / 2 + s, (base[1] + tip[1]) / 2 - r.whole("bend", 0, 3))
     _rod(cv, [base, bend, tip])
     cv.oval(base[0] + 3 * s, 27, 1.6, 1.6, fill=1)
     y = tip[1] + r.whole("drop", 7, 11) + round(r.wave(1))
     cv.line([tip, (tip[0], y)])
-    kind = r.pick("catch", ("fish", "fish", "boot", "float"))
-    art = {"fish": FISH, "boot": BOOT, "float": FLOAT}[kind]
+    kind = r.pick("catch", ("fish", "fish", "float"))
+    art = {"fish": FISH, "float": FLOAT}[kind]
     cv.art(tip[0], y + 5, art, flip=r.chance("flip"), anchor="centre", clear=1)
     if kind == "float":
         for dx in (-5, 4):
@@ -542,28 +554,24 @@ def _knitting(cv, f, r):
     cv.line([(cx + s * w, 29), (cx + s * (w + 3), 31), (cx + s * 15, 28)])
 
 
-@prop("archery_aim", wants=LEFT)
+@prop("archery_aim", wants={**LEFT, "head_w": (0.0, 0.1)})
 def _archery(cv, f, r):
     s, hx, b = _room(f)
-    _, y = f.at(15.5, 19)
-    h = r.whole("h", 9, 12)
-    ax = b - 3 * s
-    a = 75
-    cv.arc(ax - 3 * s, y, 3, h, -a if s > 0 else 180 - a, a if s > 0 else 180 + a, thick=2)
-    tx, ty = round(ax - 3 * s + 3 * s * math.cos(math.radians(a))), h * math.sin(math.radians(a))
+    y = f.at(15.5, 19)[1]
+    h, deep = r.whole("h", 8, 11), r.whole("deep", 4, 6)
+    tx = b - s * (2 + deep)
+    nock = hx - s * (1 + round(r.wave(0.6)))
+    ends = (-90, 90) if s > 0 else (270, 90)
+    cv.line([(tx, y - h), (nock, y), (tx, y + h)], ink=0, thick=3)
+    cv.line([(tx, y - h), (nock, y), (tx, y + h)])
+    cv.arc(tx, y, deep, h, *ends, thick=r.whole("thick", 1, 2))
     if r.chance("recurve"):
         for e in (-1, 1):
-            cv.set(tx + s, round(y + e * ty) + e)
-    nock = (hx - s * (1 + round(r.wave(0.6))), y)
-    cv.line([(tx, round(y - ty)), nock, (tx, round(y + ty))])
-    _rod(cv, [nock, (b, y)])
-    if r.chance("toy", 0.3):
-        cv.box(b - s, y - 2, b, y + 2, fill=1)
-    else:
-        cv.poly([(b, y), (b - 3 * s, y - 2), (b - 3 * s, y + 2)], fill=1)
-    for i in (1, 3):  # the feathers
-        cv.line([(nock[0] - s * i, y - 2), (nock[0] - s * i + s, y - 1)])
-        cv.line([(nock[0] - s * i, y + 2), (nock[0] - s * i + s, y + 1)])
+            cv.line([(tx, y + e * h), (tx - s, y + e * (h + 1))])
+    _rod(cv, [(nock - 2 * s, y), (b, y)])
+    cv.line([(b - 2 * s, y - 2), (b, y), (b - 2 * s, y + 2)])
+    cv.line([(nock - 3 * s, y - 1), (nock - 2 * s, y - 1)])
+    cv.line([(nock - 3 * s, y + 1), (nock - 2 * s, y + 1)])
 
 
 PIECES = {
@@ -648,27 +656,34 @@ def _chess(cv, f, r):
 
 # -- games and play ----------------------------------------------------------
 
-PIPS = ("# #\n###\n #", " #\n###\n###\n #", " #\n###\n #", "##\n##")
+PIPS = ("# #\n###\n #", " #\n###\n###\n #", " #\n###\n #")
+
+
+def _edge(mask):
+    """The pixels of a region that touch its outside."""
+    p = np.pad(mask, 1)
+    return mask & ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:])
 
 
 @prop("cards_fanned", replaces=("mouth", "nose"))
 def _cards(cv, f, r):
-    px, py = f.at(15.5, 34)
-    n, step = r.whole("cards", 3, 5), r.whole("spread", 17, 23)
-    far = 13 + round(3 * f.sy)
-    backs = r.chance("backs", 0.3)
+    px, py = f.at(15.5, 19)
+    n, step = r.whole("cards", 3, 4), r.whole("step", 5, 6)
+    py = min(20, py + r.whole("low", 0, 2)) + round(r.wave(0.6))
+    backs, tall = r.chance("backs", 0.3), 11
     for i in range(n):
-        a = math.radians((i - (n - 1) / 2) * step)
-        ux, uy, vx, vy = math.sin(a), -math.cos(a), math.cos(a), math.sin(a)
-
-        def spot(along, across, ux=ux, uy=uy, vx=vx, vy=vy):
-            return px + ux * along + vx * across, py + uy * along + vy * across
-
-        cv.poly([spot(4, -4), spot(far, -4), spot(far, 4), spot(4, 4)], fill=0)
+        off = i - (n - 1) / 2
+        x0, y0 = round(px + off * step) - 4, py + round(abs(off) * 1.3)
+        card = cv._ys < -1
+        for j in range(tall):  # each card leans outward, by whole pixels
+            lean = round(off * 1.6 * (1 - j / (tall - 1)))
+            card = card | ((cv._ys == y0 + j) & (abs(cv._xs - x0 - lean - 4) <= 4))
+        cv.shape(card)
         if backs:
-            cv.poly([spot(6, -2), spot(far - 2, -2), spot(far - 2, 2), spot(6, 2)], fill=1)
+            inner = card & ~_edge(card)
+            cv.shade(inner & ~_edge(inner), 0.5)
         else:
-            cv.art(*spot(far - 3.5, -1.5), r.pick(f"pip{i}", PIPS), anchor="centre")
+            cv.art(x0 + round(off * 1.6) + 2, y0 + 2, r.pick(f"pip{i}", PIPS))
 
 
 @prop("juggling_balls", wants={"head_w": (0.0, 0.3), **ABOVE})
@@ -679,35 +694,33 @@ def _juggling(cv, f, r):
         a = math.radians(200 + 140 * (i + r.beat) / n)
         x, y = round(f.cx + 14 * math.cos(a)), round(f.cy + (f.cy - 3) * math.sin(a))
         ring = kind == "rings" or (kind == "mixed" and i % 2)
-        cv.disc(x, y, 3, ink=0)
-        cv.oval(x, y, 2.2, 2.2, fill=0 if ring else 1)
+        ball = " ##\n#..#\n#..#\n ##"
+        cv.art(x, y, ball if ring else _dark(ball), anchor="centre", clear=1)
     for side in (-1, 1):
         _fist(cv, round(f.cx + side * 14), round(f.cy) + 5 + round(r.wave(1, 0.25 * side)))
 
 
-@prop("kite_string", wants={**LEFT, **ABOVE})
+@prop("kite_string", wants={**LEFT, **ABOVE, "head_w": (0.0, 0.1), "head_h": (0.0, 0.1)})
 def _kite(cv, f, r):
     s, _, b = _room(f)
-    w = r.whole("w", 3, 4)
+    w = r.whole("w", 4, 5)
     h = w + r.whole("long", 1, 2)
-    kx, ky = b - s * (5 + round(r.wave(1))), h + r.whole("y", 0, 2)
-    hand = (b - s * r.whole("hand", 2, 4), 29)
-    cv.line([(kx, ky), (kx + s * 2, (ky + 29) / 2 + 3), hand])
-    tail = [(kx - s * i, ky + h + i + (i % 2)) for i in range(1, 6)]
-    cv.line([(kx, ky + h), *tail])
-    for x, y in tail[1::2]:
-        cv.line([(x - 1, y - 1), (x + 1, y + 1)])
-    cv.poly([(kx, ky - h), (kx + w, ky), (kx, ky + h), (kx - w, ky)], fill=0)
+    kx, ky = b - s * (6 + round(r.wave(1))), h + r.whole("y", 0, 1)
+    hand = (b - s * 2, r.whole("hand", 27, 29))
+    cv.line([(kx, ky), (b - s, ky + h), hand])
+    tail = [(kx - s + r.wave(1.4, i / 7), ky + h + i) for i in range(1, r.whole("tail", 7, 9))]
+    cv.line(tail)
+    cv.art(*tail[-1], "##\n##", anchor="centre")
+    cv.poly([(kx, ky - h), (kx + w, ky - 1), (kx, ky + h), (kx - w, ky - 1)], fill=0)
     style = r.pick("style", ("cross", "half", "dark"))
-    inside = abs(cv._xs - kx) / w + abs(cv._ys - ky) / h < 0.99
-    if style == "cross":
-        cv.line([(kx, ky - h), (kx, ky + h)])
-        cv.line([(kx - w, ky), (kx + w, ky)])
-    elif style == "half":
-        cv.shade(inside & (cv._xs > kx), 0.5)
-    else:
+    inside = abs(cv._xs - kx) / w + abs(cv._ys - ky + 0.5) / h < 0.99
+    if style == "half":
+        cv.px[inside & (cv._xs > kx)] = 1
+    elif style == "dark":
         cv.px[inside] = 1
-        cv.set(kx, ky, 0)
+    ink = 0 if style == "dark" else 1
+    cv.line([(kx, ky - h + 1), (kx, ky + h - 1)], ink=ink)
+    cv.line([(kx - w + 1, ky - 1), (kx + w - 1, ky - 1)], ink=ink)
     _fist(cv, *hand)
 
 
@@ -739,77 +752,112 @@ def _blocks(cv, f, r):
             cv.oval(x0 + 3, y0 + 3, 2, 2)
 
 
-@prop("magic_hat_trick", wants=RIGHT)
+RABBIT = """
+ ##.##
+ ##.##
+ ##.##
+ ##.##
+#######
+#.###.#
+#######
+###.###
+#######
+"""
+
+
+@prop("magic_hat_trick", wants={**RIGHT, "head_w": (0.0, 0.1)})
 def _magic(cv, f, r):
     s, hx, b = _room(f)
-    lo, hi = min(hx, b), max(hx, b)
-    top = r.whole("brim", 21, 23)
-    up = r.whole("ears", 3, 5) + round(r.wave(1.5))
-    xm = (lo + hi) // 2
+    xm, top = b - 5 * s, r.whole("brim", 23, 24)
     if r.chance("rabbit", 0.7):
-        for dx in (-2, 1):
-            cv.box(xm + dx - 1, top - up - 1, xm + dx + 2, top, fill=0, edge=None)
-            cv.box(xm + dx, top - up, xm + dx + 1, top)
+        up = 9 + round(r.wave(1))
+        cv.art(xm - 3, top - up, RABBIT, clear=1)
     else:
-        for dx in (-3, 0, 3):
-            cv.line([(xm, top), (xm + dx, top - up)])
-            cv.art(xm + dx, top - up, " #\n#.#\n #", anchor="centre", clear=1)
-    cv.box(lo, top, hi, top + 1, fill=1)
-    cv.box(lo + 1, top + 2, hi - 1, 33, fill=1)
-    cv.line([(lo + 1, top + 4), (hi - 1, top + 4)], ink=0)
-    tip = (b - s * r.whole("wand", 1, 3), top - up - r.whole("high", 5, 8))
-    _rod(cv, [(hx - 2 * s, top - 3), tip])
-    cv.set(tip[0], tip[1], 0)
+        up = r.whole("stems", 5, 7) + round(r.wave(1))
+        for dx, k in ((-3, 1), (3, 1), (0, 0)):
+            cv.line([(xm, top), (xm + dx, top - up + 2 * k)])
+            cv.art(xm + dx, top - up + 2 * k, " #\n#.#\n #", anchor="centre", clear=1)
+    cv.box(xm - 6, top - 1, xm + 6, 33, fill=0, edge=None)
+    cv.box(xm - 5, top, xm + 5, top + 1, fill=1)
+    cv.box(xm - 3, top + 2, xm + 3, 33, fill=1)
+    if r.chance("band"):
+        cv.line([(xm - 3, top + 3), (xm + 3, top + 3)], ink=0)
+    tip = (b - s * r.whole("wand", 3, 5), r.whole("high", 6, 8))
+    _rod(cv, [(hx + s, tip[1] + 6), tip], thick=2)
     if r.beat < 0.5:
-        cv.art(tip[0] - s, tip[1] - 3, " #\n# #\n #", anchor="centre")
+        cv.art(tip[0], tip[1] - 4, " #\n# #\n #", anchor="centre")
     else:
-        cv.art(tip[0] - 3 * s, tip[1] - 1, "# #\n\n# #", anchor="centre")
+        cv.art(tip[0], tip[1] - 4, "# #\n\n# #", anchor="centre")
 
 
 # -- out of doors ------------------------------------------------------------
 
+
 CAN = """
-   ####
-  #    #       ##
- #     #      #.#
- #   #########..#
- #   #.......###
-  #  #.......#
-   ###.......#
-     #.......#
-     #########
+   #####           #
+  #     #         ##
+ #  #########    #.#
+ #  #.......#   #.##
+ #  #.......####.#
+  # #........#..#
+   ##........###
+    #.......#
+    #########
 """
-FLOWER = """
- # #
+SPROUTS = (
+    """
+ ###
+##.##
+ ###
+  #
+# # #
+ ###
+  #
+""",
+    """
+# # #
 #####
- #.#
+ ###
+  #
+  # #
+ ###
+  #
+""",
+    """
+## ##
 #####
- # #
-"""
+ ###
+  #
+  #
+""",
+)
 
 
-@prop("watering_can", wants={**RIGHT, **BELOW})
+@prop("watering_can", wants={"head_w": (0, 0.3), "head_h": 0, "at_y": -1, "at_x": (-0.8, 0)})
 def _watering(cv, f, r):
-    s, hx, b = _room(f)
-    x, y = hx - 9 * s + r.whole("x", 0, 2) * s, min(_chin(f) + 3, 27) + round(r.wave(0.6))
-    cv.art(x, y, CAN, flip=s < 0, anchor="centre", clear=1)
+    s = 1 if f.cx <= 15.5 else -1
+
+    def across(x):
+        return x if s > 0 else 31 - x
+
+    y = min(_chin(f) + 1, 23)
+    bob = round(r.wave(0.6))
+    cv.art(across(1) - (0 if s > 0 else 19), y + bob, CAN, flip=s < 0, clear=1)
     style = r.pick("style", ("plain", "dark", "band"))
     if style == "dark":
-        cv.box(x - 2 * s, y, x + 4 * s, y + 3, fill=1)
+        cv.box(across(5), y + bob + 3, across(11), y + bob + 7, fill=1)
     elif style == "band":
-        cv.box(x - 2 * s, y + 1, x + 4 * s, y + 1, fill=1)
-    fx = b - 2 * s
-    for i in range(4):  # the shower
-        t = (r.beat + i / 4) % 1.0
-        cv.set(fx - s * (2 - i % 3), y - 2 + round(6 * t))
-    cv.line([(fx, 31), (fx, 29)])
-    cv.art(fx, 28 - r.whole("grown", 0, 1), FLOWER if r.chance("bloom") else "# #\n###\n #",
-           anchor="centre", clear=1)  # fmt: skip
+        cv.box(across(5), y + bob + 5, across(11), y + bob + 5, fill=1)
+    art = SPROUTS[r.whole("plant", 0, 2)]
+    cv.art(across(28) - 2, 32 - len(art.strip("\n").split("\n")), art, flip=s < 0, clear=1)
+    for i in range(6):  # the shower
+        t = (r.beat + i / 6) % 1.0
+        cv.set(across(21 + i % 3 + round(2 * t)), y + bob + 1 + round(8 * t))
 
 
-@prop("telescope_eye", replaces=("eyes",))
+@prop("telescope_eye", replaces=("eyes",), wants=RIGHT)
 def _telescope(cv, f, r):
-    s = r.side()
+    s, _, b = _room(f)
     ex, ey = f.at(15.5 + 5 * s, 13)
     ox, oy = f.at(15.5 - 5 * s, 13)
     other = f.open_l if s > 0 else f.open_r
@@ -818,16 +866,18 @@ def _telescope(cv, f, r):
         cv.box(ox - 1 + gx, oy - 1, ox + gx, oy + round(2 * other) - 1, fill=1)
     else:
         cv.line([(ox - 2, oy), (ox + 2, oy)])
-    x, rise = ex - s, r.whole("rise", 0, 1)
-    for i in range(3):
-        n, y = r.whole("seg", 3, 4) - (i == 0), ey - i * rise
-        cv.box(x - s, y - 3 - i, x + s * (n + 1), y + 3 + i, fill=0, edge=None)
-        cv.box(x, y - 2 - i, x + s * n, y + 2 + i)
-        x += s * n
-        cv.box(x - s, y - 2 - i, x, y + 2 + i, fill=1)
-    cv.box(ex - 3 * s, ey - 1, ex - 2 * s, ey + 1, fill=1)
-    sx, sy = ex + s * r.whole("star", 0, 6), ey - r.whole("above", 8, 11)
-    if _free(f, sx, sy, 1):
+    rise, dark = r.whole("rise", 0, 1), r.chance("dark")
+    far = b - s * (r.whole("short", 0, 2) + round(r.wave(0.6)))
+    stops = [ex - s, round(ex + (far - ex) * 0.35), round(ex + (far - ex) * 0.7), far]
+    parts = [(stops[i], stops[i + 1], ey - i * rise, 1 + i) for i in range(3)]
+    for x0, x1, y, h in parts:
+        cv.box(x0 - s, y - h - 1, x1 + s, y + h + 1, fill=0, edge=None)
+    for i, (x0, x1, y, h) in enumerate(parts):
+        cv.box(x0, y - h, x1, y + h, fill=1 if dark and i != 1 else 0)
+    cv.box(far - s, parts[2][2] - 3, far, parts[2][2] + 3, fill=0 if dark else 1)
+    _fist(cv, stops[1] + 2 * s, ey - rise + 5)
+    sx, sy = b - 3 * s, ey - 2 * rise - 8
+    if sy > 0:
         cv.art(sx, sy, " #\n###\n #" if r.beat < 0.5 else "#", anchor="centre")
 
 
@@ -894,15 +944,14 @@ def _skater(cv, f, r):
 # -- house and workshop ------------------------------------------------------
 
 
-@prop("stirring_pot", wants=BELOW)
+@prop("stirring_pot", wants={**BELOW, "head_w": (0.0, 0.1), "at_x": 0})
 def _pot(cv, f, r):
     s = r.side()
     cx, top = round(f.cx), min(_chin(f) + 2, 26)
-    w = r.whole("w", 7, 9)
-    d = round(r.wave(3))
-    base = cx + s * 3 + d
-    end = (base + s * r.whole("lean", 3, 5), top - r.whole("spoon", 6, 8))
-    _rod(cv, [(base, top + 1), end], thick=2)
+    w = r.whole("w", 9, 11)
+    d = round(r.wave(2))
+    end = (cx + s * 13 + d // 2, top - r.whole("spoon", 7, 10))
+    _rod(cv, [(cx + s * 6 + d, top + 1), end], thick=2)
     cv.disc(end[0], end[1], 1.6)
     dark = r.chance("dark", 0.6)
     cv.box(cx - w, top + 1, cx + w, 33, fill=1 if dark else 0)
@@ -913,10 +962,11 @@ def _pot(cv, f, r):
         cv.shade((abs(cv._xs - cx) < w) & (cv._ys > top + 3), 0.25)
     for side in (-1, 1):
         cv.box(cx + side * (w + 1), top + 3, cx + side * (w + 3), top + 5, fill=0)
-    for i, x in enumerate((cx - s * 6, cx - s * 2)):  # steam
-        phase = round(r.beat * 4) + 2 * i
-        for k in range(r.whole(f"steam{i}", 3, 5)):
-            cv.set(x + ((k + phase) % 4 < 2), top - 3 - k)
+    for i, x in enumerate((cx - s * 11, cx - s * 14)):  # steam, beside the chin
+        phase = round(r.beat * 4)
+        for k in range(r.whole(f"steam{i}", 5, 8)):
+            if x - 1 < 0 or x + 1 > 31 or not f.head[top - 3 - k - 2 * i, x - 1 : x + 2].any():
+                cv.set(x + ((k + phase) % 4 < 2), top - 3 - k - 2 * i)
 
 
 @prop("hammer_nail", wants=LEFT)
@@ -945,23 +995,27 @@ def _hammer(cv, f, r):
     _fist(cv, hx, 24)
 
 
-@prop("saw_plank", wants=BELOW)
+@prop("saw_plank", wants={**BELOW, "head_h": (0.0, 0.1)})
 def _saw(cv, f, r):
     s = r.side()
-    cx, y = round(f.cx), min(_chin(f) + 1, 25)
+    cx, y = round(f.cx), min(_chin(f) + 1, 23)
     d = round(r.wave(2))
-    cv.box(-1, y + 4, 32, 33)
-    for gy in (y + 6, 30):
-        cv.line([(r.whole(f"grain{gy}", 2, 8), gy), (r.whole(f"grain{gy}", 2, 8) + 14, gy)])
-    grip, tip = cx - s * (10 - d), cx + s * (11 + d)
-    reach = r.whole("deep", 4, 5)
-    blade = [(grip, y - 3), (tip, y + reach - 3), (tip, y + reach - 1), (grip, y + 3)]
-    cv.box(min(grip, tip) - 1, y - 4, max(grip, tip) + 1, y + 3, fill=0, edge=None)
-    cv.poly(blade, fill=0)
-    for x in range(min(grip, tip), max(grip, tip), 2):  # teeth
+    grip, tip = cx - s * (9 - d), cx + s * (13 + d)
+    lo, hi = min(grip, tip), max(grip, tip)
+    cv.box(lo - 6, y - 1, hi + 1, y + 6, fill=0, edge=None)
+    cv.box(-1, y + 7, 32, 33)
+    knot = r.whole("knot", 6, 24)
+    cv.line([(knot - 5, y + 9), (knot + 4, y + 9)])
+    slope = r.whole("deep", 2, 4)
+    blade = cv._ys < -1
+    for x in range(lo, hi + 1):
         t = abs(x - grip) / abs(tip - grip)
-        cv.set(x, round(y + 3 + t * (reach - 4)) + 1)
-    cv.box(grip - 4 * s, y - 4, grip, y + 4, fill=1)
-    cv.box(grip - 2 * s, y - 2, grip - s, y + 1, fill=0, edge=None)
+        blade |= (cv._xs == x) & (cv._ys >= round(y + slope * t)) & (cv._ys <= y + 5)
+    cv.shape(blade, fill=1 if r.chance("dark", 0.4) else 0)
+    for x in range(lo, hi + 1):  # the teeth
+        if (x - lo) % 3 != 2:
+            cv.set(x, y + 6, (x - lo) % 3 == 0)
+    cv.box(grip - 5 * s, y - 1, grip + s, y + 6, fill=1)
+    cv.box(grip - 3 * s, y + 1, grip - 2 * s, y + 4, fill=0, edge=None)
     for i in range(3):  # sawdust
-        cv.set(cx + s * (3 + 2 * i), y + 2 - (i + round(r.beat * 4)) % 3)
+        cv.set(cx + s * (1 + 3 * i), y + 8 + (i + round(r.beat * 4)) % 3)

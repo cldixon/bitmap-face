@@ -188,39 +188,47 @@ def _turtleneck_over_mouth(cv, f, r):
     cv.shape(roll, fill=1 if kind == "black" and r.chance("dark roll") else 0)
 
 
-def _tail(cv, x, y, s, n, r, kind):
+def _tail(cv, x, y, s, r, kind):
     """One end of a scarf streaming out sideways, rippling along its length."""
-    lift, amp = r.real("lift", 0.0, 0.4), r.real("amp", 1.2, 2.4)
-    for i in range(n):
-        px = math.floor(x) + s * i + (s < 0)
-        py = y + round(-i * lift + amp * min(1, i / 5) * math.sin(2 * math.pi * (r.beat - i / 10)))
-        dark = kind == "black" or (kind == "striped" and i % 5 < 2) or i == n - 1
-        for j in range(-3, 4):
-            cv.set(px, py + j, 0 if abs(j) == 3 else int(abs(j) == 2 or dark))
-        if i == n - 1:
-            for j in (-2, 0, 2):
-                cv.set(px + s, py + j, 1)
-                cv.set(px + 2 * s, py + j, 0)
+    lift, amp = r.real("lift", 0.15, 0.6), r.real("amp", 1.0, 2.0)
+    n = min(r.whole("long", 11, 17), math.floor(31 - x if s > 0 else x) - 1)
+    path = [(math.floor(x) + s * i,
+             y + round(-i * lift + amp * min(1, i / 5) * math.sin(2 * math.pi * (r.beat - i / 12))))
+            for i in range(n)]  # fmt: skip
+    strip = np.zeros((SIZE, SIZE), bool)
+    for px, py in path:
+        strip |= (cv._xs == px) & (np.abs(cv._ys - py) <= 2)
+    cv.px[_grow(strip) & (cv._xs * s > x * s)] = 0
+    cv.shape(strip, fill=int(kind == "black"))
+    if kind == "striped":
+        for i, (px, _) in enumerate(path):
+            if i % 5 < 2:
+                cv.px[strip & (cv._xs == px)] = 1
+    px, py = path[-1]
+    for j in (-2, 0, 2):  # the fringe
+        cv.set(px + s, py + j, 1)
 
 
 @prop("scarf_in_wind", wants={**UP, "at_x": (-1.0, 1.0)})
 def _scarf_in_wind(cv, f, r):
-    back, (x, y) = Pen(SIZE), _chin(f)
-    _cloth(
-        back, _torso(back, f, r.whole("drop", 2, 4)), r.pick("coat", ("white", "light", "white"))
-    )
-    _below(cv, f, back)
-    s = (1 if f.cx < 15.5 else -1) if f.cx != 15.5 else r.side()
+    x, y = _chin(f)
+    s = (1 if f.cx < 15.5 else -1) if abs(f.cx - 15.5) > 0.6 else r.side()
     kind = r.pick("scarf", ("black", "striped", "white", "striped"))
-    _tail(cv, x + s * 5, y + 1, s, r.whole("long", 11, 16), r, kind)
-    band = _region([(x - 7, y - 2), (x + 7, y - 2), (x + 6, y + 3), (x - 6, y + 3)])
-    cv.px[_grow(band)] = 0
-    _cloth(cv, band, {"black": "black", "white": "white", "striped": "pins"}[kind])
-    knot = (x + s * 5, y + 1)
-    cv.oval(*knot, 2.2, 2.8, fill=0)
-    if r.chance("stub", 0.6):
-        n = r.whole("stub long", 3, 6)
-        cv.box(knot[0] - 1.5, y + 3, knot[0] + 1.5, y + 3 + n, fill=int(kind == "black"))
+    half, deep = r.whole("half", 7, 9), r.whole("deep", 3, 4)
+    wrap = _region([(x - half, y - 2), (x + half, y - 2), (x + half - 1, y + deep),
+                    (x - half + 1, y + deep)])  # fmt: skip
+    wrap &= ~cv.ellipse_mask(f.cx, f.cy, f.rx, f.ry - 1.5)
+    cv.px[_grow(wrap)] = 0
+    cv.shape(wrap, fill=int(kind == "black"))
+    if kind == "striped":
+        cv.px[wrap & (cv._xs.astype(int) % 4 < 2)] = 1
+    if r.chance("stub", 0.6):  # the other end hangs in front
+        bx, top = round(x) - s * (half - 3), y + deep
+        low = min(31, top + r.whole("stub long", 3, 5))
+        cv.box(bx - 2, top, bx + 2, low, fill=int(kind == "black"))
+        if kind == "striped":
+            cv.box(bx - 2, top + 2, bx + 2, top + 2, fill=1)
+    _tail(cv, x + s * (half - 1), y, s, r, kind)
 
 
 @prop("hood_up", under=True, replaces=("hat", "ears"), wants=MID)
@@ -244,53 +252,44 @@ def _hood_up(cv, f, r):
         _string(cv, x + s * 2.5, y + 2, r.whole(f"cord{s}", 3, 5), r.wave(1.2, 0.25 * s), ink)
 
 
-def _ruff_loops(cv, x, y, half, tall, bow):
-    for k in range(-half, half + 1):
-        px, py = x + 2 * k, y + round(bow * (1 - (k / half) ** 2))
-        cv.oval(px, py, 1.5, tall / 2)
-
-
-def _ruff_fan(cv, x, y, half, tall, bow):
-    for k in range(-2 * half, 2 * half + 1):
-        py = y + round(bow * (1 - (k / (2 * half)) ** 2))
-        scallop = 0 if k % 3 else -1
-        for j in range(-tall // 2, tall // 2 + 1):
-            edge = j in (-tall // 2, tall // 2)
-            cv.set(math.floor(x) + k, py + j + (scallop if j > 0 else 0), int(edge or k % 3 == 0))
-
-
 @prop("ruff_collar", wants=UP)
 def _ruff_collar(cv, f, r):
     back, (x, y) = Pen(SIZE), _chin(f)
-    _cloth(
-        back, _torso(back, f, r.whole("drop", 1, 3)), r.pick("doublet", ("black", "dark", "grey"))
-    )
-    _below(cv, f, back)
-    half, tall = r.whole("half", 5, 7), r.pick("tall", (4, 5, 6))
-    bow = r.whole("bow", 1, 2)
-    band = cv.ellipse_mask(x, y + 1 + bow / 2, 2 * half + 2.5, tall / 2 + bow / 2 + 1.5)
-    cv.px[band] = 0
-    (_ruff_loops if r.chance("loops", 0.6) else _ruff_fan)(cv, x, y + 1, half, tall, bow)
+    _cloth(back, _torso(back, f, r.whole("drop", 1, 3)), r.pick("doublet", ("black", "grey")))
+    step, layers = r.pick("pleats", (3, 4)), r.pick("layers", (1, 1, 2))
+    rx, ry = f.rx + r.real("wide", 1.5, 4.0), r.real("tall", 6.5, 7.5)
+    for grow in range(layers - 1, -1, -1):  # a white wheel, folded all along its rim
+        ruff = back.ellipse_mask(x, y - 1, rx + grow, ry - 1.5 * (layers - 1) + 2 * grow)
+        back.px[_grow(ruff)] = 0
+        back.shape(ruff)
+        for k in range(-5, 6):
+            px = x + (k + 0.5 * grow) * step
+            if abs(px - x) < rx - 1:
+                fold = ruff & (back._ys > y - 1)
+                lean = [(x + (px - x) * 0.6, y - 4), (px, y + ry + 2)]
+                p = Pen(SIZE)
+                p.line(lean)
+                back.px[(p.px == 1) & fold] = 1
+    m = ~f.head & (cv._ys > f.cy)
+    cv.px[m] = back.px[m]
 
 
 @prop("hoodie_strings", wants=UP)
 def _hoodie_strings(cv, f, r):
     back, (x, y) = Pen(SIZE), _chin(f)
-    kind = r.pick("cloth", ("white", "light", "grey", "black", "white"))
-    lump = back.ellipse_mask(x, y - 1, r.whole("hood", 10, 13), r.whole("hood tall", 4, 6))
-    body = _torso(back, f, r.whole("drop", 2, 4), neck=5.5)
-    _cloth(back, lump | body, kind)
-    back.px[_boundary(body) & (back._ys > y + 1)] = 1
-    ink = 0 if kind in ("black", "grey") else 1
+    kind = r.pick("cloth", ("white", "light", "black", "black"))
+    ink = 0 if kind == "black" else 1
+    _cloth(back, _torso(back, f, r.whole("drop", 3, 4)), kind)
+    hood = back.ellipse_mask(x, y + 1, r.whole("hood", 9, 11), r.real("hood tall", 3.0, 3.6))
+    back.px[_grow(hood)] = 0  # the hood, lying in a thick roll round the neck
+    _cloth(back, hood, kind)
+    back.px[back.ellipse_mask(x, y, 5.5, 2.5)] = ink
     if r.chance("zip", 0.4):
-        for yy in range(y + 3, 32, 2):
+        for yy in range(y + 5, 32, 2):
             back.set(round(x), yy, ink)
-    else:
-        back.box(x - 5.5, 28, x + 5.5, 33, fill=1 - ink if kind != "grey" else 0, edge=ink)
-    back.arc(x, y, 4.5, 3, 0, 180, ink=ink)
     _below(cv, f, back)
     for s in (-1, 1):
-        _string(cv, x + s * 3.5, y + 3, r.whole(f"cord{s}", 3, 6), r.wave(1.3, 0.2 * s), ink)
+        _string(cv, x + s * 3.5, y + 3, r.whole(f"cord{s}", 3, 5), r.wave(1.0, 0.2 * s), ink)
 
 
 PENDANTS = (
@@ -305,26 +304,26 @@ PENDANTS = (
 @prop("bead_necklace", wants=UP)
 def _bead_necklace(cv, f, r):
     back, (x, y) = Pen(SIZE), _chin(f)
-    body = _torso(back, f, r.whole("drop", 2, 4))
-    scoop = back.ellipse_mask(x, y, r.whole("scoop", 7, 10), r.whole("scoop deep", 5, 8))
-    if r.chance("vee", 0.3):
-        scoop = _region([(x - 9, y - 2), (x + 9, y - 2), (x, y + 9)])
-    _cloth(back, body & ~scoop, r.pick("dress", ("black", "grey", "dots", "white", "dark", "bars")))
-    deep, style = r.whole("deep", 3, 5), r.pick("beads", ("pearls", "dots", "chain", "big"))
-    n = 24
-    for i in range(n + 1):
-        a = math.pi * i / n
-        px, py = round(x + 5.5 * math.cos(a)), round(y + deep * math.sin(a))
-        if style == "chain" or (style == "dots" and i % 2 == 0):
-            back.set(px, py, 1)
-        elif style == "pearls" and i % 3 == 0:
-            back.disc(px, py, 1.0, ink=0)
-            back.set(px, py, 1)
-        elif style == "big" and i % 4 == 0:
-            back.oval(px, py, 1.3, 1.3)
-    if style != "big" or r.chance("pendant"):
-        sway = round(r.wave(0.7))
-        back.art(x + sway, y + deep + 2, r.pick("pendant", PENDANTS), clear=1, anchor="centre")
+    dress = r.pick("dress", ("black", "black", "white", "bars"))
+    _cloth(back, _torso(back, f, r.whole("drop", 1, 2)), dress)
+    wide, deep = r.whole("wide", 6, 9), r.whole("deep", 4, 5)
+    size = r.pick("size", ("small", "big")) if dress == "black" else "chunky"
+    bead = {"small": "##\n##", "big": ".#.\n###\n.#.", "chunky": ".##.\n####\n####\n.##."}[size]
+    n = {"small": 9, "big": 7, "chunky": 5}[size]
+    string = np.zeros_like(f.head)
+    for i in range(n):
+        a = math.pi * (i + 0.5) / n
+        p = Pen(SIZE)
+        p.art(x + wide * math.cos(a), y + deep * math.sin(a), bead, anchor="centre")
+        string |= p.px == 1
+    if r.chance("pendant") and size != "chunky" and y + deep + 3 < 31:
+        p = Pen(SIZE)
+        art = r.pick("pendant", PENDANTS)
+        p.art(x + round(r.wave(0.7)), y + deep + 2, art, anchor="centre")
+        string |= p.px == 1
+    if dress != "black":
+        back.px[_grow(string)] = 0
+    back.px[string] = int(dress != "black")
     _below(cv, f, back)
 
 
@@ -355,24 +354,26 @@ def _cape_high_collar(cv, f, r):
 @prop("dungarees", wants=UP)
 def _dungarees(cv, f, r):
     back, (x, y) = Pen(SIZE), _chin(f)
-    body = _torso(back, f, r.whole("drop", 2, 4))
-    _cloth(back, body, r.pick("shirt", ("white", "bars", "dots", "light", "white")))
-    kind = r.pick("denim", ("black", "grey", "white", "dark", "pins"))
-    ink = 0 if kind in ("black", "dark") else 1
-    half, top = r.pick("bib", (4.5, 5.5)), y + r.whole("bib top", 3, 4)
-    loose = r.side("loose") if r.chance("one strap", 0.3) else 0
+    shirt = r.pick("shirt", ("white", "bars", "dots", "white"))
+    _cloth(back, _torso(back, f, r.whole("drop", 2, 3)), shirt)
+    kind = r.pick("denim", ("black", "black", "black", "white"))
+    ink = 0 if kind == "black" else 1
+    half, top = r.pick("bib", (5, 6)), y + r.whole("bib top", 3, 4)
+    bib = _region([(x - half, top), (x + half, top), (x + half + 1, 34), (x - half - 1, 34)])
+    straps = np.zeros_like(bib)
     for s in (-1, 1):
-        if s == loose:
-            back.line([(x + s * half, top + 1), (x + s * (half + 3), top + 5)], thick=2)
-        else:
-            back.line([(x + s * (half - 0.5), top), (x + s * (half + 2.5), y - 2)], thick=2)
-    bib = (np.abs(back._xs - x) <= half) & (back._ys >= top)
-    _cloth(back, bib, kind)
+        a, b = x + s * (half - 1), x + s * (half + r.whole("splay", 1, 3))
+        straps |= _region([(a - 1, top + 1), (a + 1, top + 1), (b + 1, y - 5), (b - 1, y - 5)])
+    back.px[_grow(bib | straps)] = 0
+    _cloth(back, bib | straps, kind)
+    back.line([(x - half + 3, top), (x + half - 3, top)])
+    lost = r.side("lost") if r.chance("button gone", 0.3) else 0
     for s in (-1, 1):
-        if s != loose:
-            back.disc(x + s * (half - 1.5), top + 1.5, 1.0, ink=ink)
-    if r.chance("pocket", 0.7):
-        back.box(x - 1.5, top + 4, x + 1.5, 33, fill=None, edge=ink)
+        if s != lost:
+            back.disc(x + s * (half - 1), top + 1, 1.0, ink=1 - ink)
+            back.set(round(x + s * (half - 1)), top + 1, ink)
+    if r.chance("pocket", 0.5):
+        back.box(x - 2, top + 3, x + 2, 33, fill=1 - ink, edge=ink)
     _below(cv, f, back)
 
 
@@ -441,30 +442,37 @@ def _in_bed(cv, f, r):
             cv.art(x + s * r.whole("grip", 5, 7), top, HAND, clear=1, anchor="centre")
 
 
-@prop("bubble_bath", wants={**UP, "at_y": (-0.9, -0.4)})
+@prop("bubble_bath", wants={**UP, "at_y": (-0.8, -0.4)})
 def _bubble_bath(cv, f, r):
     x, y = _chin(f)
-    rim = y - r.whole("deep", 0, 2)
+    rim = min(27, y + r.whole("deep", 0, 1))
     cv.px[cv._ys >= rim] = 0
     side = r.whole("tub", 0, 2)
-    tub = [(side, rim + 2), (31 - side, rim + 2), (30 - side, 34), (1 + side, 34)]
-    cv.poly(tub, fill=0)
-    cv.box(side - 1, rim, 32 - side, rim + 2, fill=0)
-    if r.chance("tiles", 0.5):
-        _cloth(cv, _region(tub) & ~_boundary(_region(tub)) & (cv._ys > rim + 3), "plaid", False)
+    tub = _region([(side, rim), (31 - side, rim), (28 - side, 34), (3 + side, 34)])
+    _cloth(cv, tub, r.pick("enamel", ("black", "black", "grey", "bars")))
     foam = np.zeros_like(f.head)
-    px = -1
-    while px < 33:
-        rad = r.real(f"foam{px}", 2.2, 4.4)
-        near = abs(px - x) < f.rx * 0.6
-        foam |= cv.ellipse_mask(px, rim + (2 if near else -0.5), rad, rad if not near else 2.5)
-        px += round(rad) + 1
+    heap = r.whole("heap", 3, 7)
+    for k, px in enumerate(range(r.whole("start", -1, 1), 34, 4)):
+        lift = min(1.0, abs(px - x) / 14) ** 2 * heap
+        rad = r.real(f"foam{k}", 2.0, 3.3)
+        top = rim - lift + round(r.wave(0.5, px / 9))
+        foam |= cv.ellipse_mask(px, top, rad, rad)
+        foam |= (np.abs(cv._xs - px) <= rad) & (cv._ys >= top) & (cv._ys <= rim)
+    cv.px[_grow(foam)] = 0
     cv.shape(foam)
-    for k in range(r.whole("bubbles", 3, 6)):
-        bx, rad = r.whole(f"bx{k}", 1, 30), r.pick(f"br{k}", (1, 1.5, 2))
-        by = (r.whole(f"by{k}", 0, 15) - round(r.beat * 16)) % 16 + rim - 20
-        bx += round(r.wave(0.8, k / 5))
-        if not _grow(f.head, 3)[max(0, min(31, by)), bx] and by < rim - 5:
+    for k in range(8):  # small bubbles in the froth, well inside its edge
+        px, py = r.whole(f"px{k}", 1, 30), rim - r.whole(f"py{k}", 0, 5)
+        if foam[py - 2 : py + 3, max(0, px - 2) : px + 3].all():
+            cv.art(px, py, ".#.\n#.#\n.#." if k % 2 else "#", anchor="centre", clear=1)
+    if r.chance("on head", 0.4):  # a dollop on top
+        puff = np.zeros_like(foam)
+        for dx, up, rad in ((-3, 0, 2.2), (3, 0, 2.2), (0, 1, 3.0)):
+            puff |= cv.ellipse_mask(x + dx, f.cy - f.ry + 2 - up, rad, rad)
+        cv.shape(puff)
+    for k in range(r.whole("bubbles", 1, 3)):
+        bx, rad = r.pick(f"bx{k}", (2, 4, 27, 29)), r.pick(f"br{k}", (1.5, 2.3))
+        by = (r.whole(f"by{k}", 0, 15) - round(r.beat * 16)) % 16 - 2
+        if not _grow(f.head, 3)[max(0, by), bx] and by < rim - heap - 6:
             cv.oval(bx, by, rad, rad)
 
 
@@ -606,26 +614,22 @@ def _peeking_round_door(cv, f, r):
         cv.art(edge - 3 if s > 0 else edge, y, DOOR_FINGERS, flip=s < 0, clear=1)
 
 
-FIST = ".##.\n#..#\n#..#\n.##."
-
-
 @prop("crib_bars", wants=UP)
 def _crib_bars(cv, f, r):
     back, (x, y) = Pen(SIZE), _chin(f)
-    _cloth(back, _torso(back, f, 3), r.pick("sleepsuit", ("white", "dots", "bars", "light")))
+    _torso(back, f, 3)
     _below(cv, f, back)
     rail = y - r.whole("rail", 0, 2)
     thick, gap = r.whole("thick", 2, 3), r.whole("gap", 6, 8)
-    dark = int(r.chance("dark bars", 0.3))
-    off = round(x) % gap + gap // 2
-    for xx in range(off - gap, 34, gap):
+    dark = int(r.chance("dark bars", 0.5))
+    for xx in range(round(x) % gap + gap // 2 - gap, 34, gap):
         cv.box(xx - 2, rail, xx + 2, 33, fill=0, edge=None)
         cv.box(xx - 1, rail, xx + 1, 33, fill=dark)
+    cv.box(-1, rail - 1, 32, rail + thick + 1, fill=0, edge=None)
     cv.box(-1, rail, 32, rail + thick, fill=dark)
     for s in (-1, 1):
-        cv.art(
-            x + s * r.whole("grip", 6, 8), rail + thick / 2 - 0.5, FIST, clear=1, anchor="centre"
-        )
+        grip = x + s * r.whole("grip", 7, 9)
+        cv.art(grip, rail + 1, FINGERS.strip(), clear=1, anchor="centre")
 
 
 # -- out of doors ------------------------------------------------------------------
@@ -635,22 +639,21 @@ SEEDS = ".#.\n###\n###\n###\n.#."
 BUG = ".##.\n#.##\n####\n.##."
 
 
-@prop("long_grass", wants={**MID, "at_y": (-0.8, -0.2)})
+@prop("long_grass", wants={**MID, "at_y": (-0.8, -0.3)})
 def _long_grass(cv, f, r):
-    low = f.at(15.5, r.whole("height", 26, 29))[1]
+    low = f.at(15.5, r.whole("height", 29, 31))[1]
     xx, k, tips = r.whole("start", -1, 1), 0, []
-    while xx < 32:
+    grass = cv._ys >= 30
+    while xx < 34:
         away = min(1.0, abs(xx - f.cx) / 14)
-        tip = low - round(away * away * r.real("rise", 6, 12)) - r.whole(f"jit{k}", 0, 3)
+        tip = low - round(away * away * r.real("rise", 7, 13)) - r.whole(f"jit{k}", 0, 3)
         lean = r.whole(f"lean{k}", -2, 2) + round(r.wave(1.0, xx / 40))
-        blade = [(xx, 32), (xx + lean * 0.3, (tip + 32) / 2), (xx + lean, tip)]
-        cv.line([(px + 1, py) for px, py in blade], ink=0)
-        cv.line([(px - 1, py) for px, py in blade], ink=0)
-        cv.line(blade)
-        tips.append((xx + lean, tip))
-        xx, k = xx + r.whole(f"step{k}", 3, 4), k + 1
-    cv.px[(cv._ys >= 30) & ((cv._xs + cv._ys) % 2 == 0)] = 1
-    side = [t for t in tips if abs(t[0] - f.cx) > 8 and 2 < t[0] < 29]
+        tips.append((xx + lean, max(2, tip)))
+        grass |= _region([(xx - 1.5, 33), tips[-1], (xx + 1.5, 33)])
+        xx, k = xx + r.whole(f"step{k}", 4, 6), k + 1
+    cv.px[_grow(grass)] = 0
+    cv.px[grass] = 1
+    side = [t for t in tips if abs(t[0] - f.cx) > 9 and 2 < t[0] < 29]
     if side and r.chance("thing", 0.75):
         tx, ty = r.pick("which", side)
         cv.art(tx, ty - 1, r.pick("thing", (DAISY, SEEDS, BUG, DAISY)), clear=1, anchor="centre")
@@ -723,30 +726,48 @@ def _in_snow(cv, f, r):
         cv.set(r.whole(f"sx{k}", 1, 30), min(31, top + 3 + r.whole(f"sy{k}", 0, 3)), 1)
 
 
-@prop("in_rain", replaces=("hat",), wants={**MID, "at_x": (-0.8, 0.8)})
+CLOUDS = (
+    (
+        "......####........\n.....######..##...\n..#########.####..\n.#################\n"
+        "##################\n.################."
+    ),
+    (
+        "..........#####.......\n....###..#######......\n...#############.###..\n"
+        ".####################.\n######################\n.####################.\n"
+        "...#####....#####....."
+    ),
+    "....###.......\n..######.###..\n.############.\n##############\n.############.",
+)
+
+
+@prop(
+    "in_rain",
+    replaces=("hat",),
+    wants={**MID, "head_h": (0.0, 0.1), "at_x": (-0.9, 0.9), "at_y": (0.8, 1.0)},
+)
 def _in_rain(cv, f, r):
-    x, y = _chin(f)
     near = _grow(f.head, 1)
-    slant, long = r.pick("slant", (-1, 0, 1, 1)), r.whole("long", 3, 5)
-    gap, fall = r.whole("gap", 4, 6), round(r.beat * 16)
-    for col in range(-16, 48, gap):
-        for yy in range((col * 7) % 8 + fall - 16, 32, 8 if r.chance("heavy") else 16):
-            for j in range(long):
-                px, py = col + slant * ((yy + j) // 2), yy + j
-                if 0 <= px < 32 and 0 <= py < 32 and not near[py, px]:
-                    cv.set(px, py, 1)
-    wide = r.beat < 0.5
-    for k in range(r.whole("splashes", 2, 4)):
-        a = math.radians(-90 + (k - 1.5) * r.whole("spread", 22, 30))
-        sx, sy = round(f.cx + f.rx * math.cos(a)), round(f.cy + f.ry * math.sin(a)) - 2
-        on = wide if k % 2 else not wide
-        cv.art(sx, sy, "#.#\n..." if on else "...\n.#.", anchor="centre")
+    cloud, half, mid = np.zeros_like(near), 40, 15.5
+    if r.chance("cloud", 0.7):
+        art = r.pick("which", CLOUDS)
+        half = art.index("\n") // 2 + 2
+        mid = min(32 - half, max(half - 1, round(f.cx) + r.whole("off", -3, 3)))
+        p = Pen(SIZE)
+        p.art(mid, 3, art.replace(".", " "), flip=r.chance("flip"), anchor="centre")
+        cloud = p.px == 1
+    slant, long = r.pick("slant", (-1, 0, 1)), r.whole("long", 4, 5)
     fall = round(r.beat * 8)
-    if fall < 6 and y + 2 + fall < 30:
-        cv.box(round(x) + r.whole("drip", -3, 3), y + 2 + fall, round(x), y + 2 + fall, fill=1)
-    for k in range(r.whole("puddles", 1, 3)):
-        px, wide_ = r.whole(f"px{k}", 3, 28), r.whole(f"pw{k}", 3, 6) + (2 if wide else 0)
-        cv.line([(px - wide_, 31 - k % 2), (px + wide_, 31 - k % 2)])
+    for i, col in enumerate(range(-17, 48, 3)):
+        for lap in range(-1, 5):
+            top = lap * 8 + (i * 5) % 8 + fall
+            for yy in range(top, top + long):
+                px = col + slant * (yy // 2)
+                inside = 0 <= px < 32 and (6 if cloud.any() else 0) <= yy < 32
+                if inside and abs(col + slant * 2 - mid) < half and not near[yy, px]:
+                    cv.set(px, yy, 1)
+    if cloud.any():
+        cv.px[_grow(cloud)] = 0
+        _cloth(cv, cloud, r.pick("tone", ("black", "black", "white", "light")))
 
 
 @prop(
@@ -798,16 +819,13 @@ def _porthole(cv, f, r):
         for k in range(8):
             back.set(2 + 9 * (k % 4), 1 if k < 4 else 30, 1)
     back.shape(_grow(outer), fill=0, edge=None)
-    back.shape(outer & ~inner)
+    back.shape(outer)
+    back.px[inner] = 1  # the dark cabin behind
     n = r.pick("bolts", (6, 8, 12))
     for k in range(n):
         a = 2 * math.pi * (k + 0.5) / n
         back.set(round(f.cx + (f.rx + 1.5 + band / 2) * math.cos(a)),
                  round(f.cy + (f.ry + 1.5 + band / 2) * math.sin(a)), 1)  # fmt: skip
-    if r.chance("sea", 0.5):
-        sea = inner & (back._ys > f.cy + f.ry * 0.3 + round(r.wave(1.0)))
-        _cloth(back, sea, "light", edge=False)
-        back.px[_boundary(sea) & ~_boundary(inner)] = 1
     _around(cv, f, back)
 
 

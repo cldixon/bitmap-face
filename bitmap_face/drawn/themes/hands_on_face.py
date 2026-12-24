@@ -598,21 +598,22 @@ def _steepled(cv, f, r):
     _put(cv, STEEPLE, x, y, d)
 
 
-@prop("nose_pinch", replaces=("extras", "nose", "mouth"), wants={"tilt": (-0.3, 0.3)})
+@prop("nose_pinch", replaces=("extras", "nose", "mouth"),
+      wants={**ROOM_BELOW, "head_w": (0.4, 1.0), "tilt": (-0.3, 0.3)})  # fmt: skip
 def _nose_pinch(cv, f, r):
-    s, d = r.side(), _dress(r, solid=False)
+    s, d = r.side(), _dress(r, big=0, solid=False)
     x, y = f.at(15.5, 18)
-    mx, my = f.at(15.5 - 3 * s, 25)
+    mx, my = f.at(15.5 - 7 * s, 24)
     if f.open > 0.3:
-        cv.oval(mx, my, 2.5, 1 + f.open, fill=1)
+        cv.oval(mx, my, 1.5, 1 + f.open, fill=1)
     else:
-        cv.line([(mx - 3, my + 1), (mx - 1, my), (mx + 1, my + 1), (mx + 3, my)])
-    _put(cv, PINCH, x, y, d, (x + 30 * s, y + r.whole("elbow", 14, 34)),
-         turn=1 if s > 0 else 3, flip=s > 0)  # fmt: skip
-    cv.oval(x - s, y, 2.5, 2)
+        cv.line([(mx - 2, my + 1), (mx - 1, my), (mx + 1, my + 1), (mx + 2, my)])
+    cv.box(x - 1, y - 3, x + 1, y + 1, 0, 0)
+    cv.line([(x, y - 3), (x, y - 1)])
+    _put(cv, PINCH, x, y + 1, d, (x + s * r.whole("elbow", 0, 8), 44), flip=s < 0)
     if r.chance("smell", 0.7):
         for i in range(2):
-            u, v = (1 if s > 0 else 29) + s * 4 * i, 9 - _beats(r, 0, 2) - i
+            u, v = (2 if s > 0 else 28) + s * 3 * i, 8 - _beats(r, 0, 2) - i
             cv.line(
                 [(u, v), (u + 1, v - 1), (u + 1, v - 2), (u, v - 3), (u, v - 4), (u + 1, v - 5)]
             )
@@ -637,7 +638,7 @@ def _fist_on_cheek(cv, f, r):
 def _chin_stroke(cv, f, r):
     s, d = r.side(), _dress(r, solid=False)
     x, y = f.at(15.5, 29)
-    _put(cv, CRADLE, x, y + _beats(r, 0, 1), d, (x + s * 12, 44), flip=s < 0, clear=0)
+    _put(cv, CRADLE, x, y + 1 + _beats(r, 0, 1), d, (x + s * 12, 44), flip=s < 0)
 
 
 @prop("call_out", replaces=("extras", "mouth"), wants=ROOM_BOTH)
@@ -742,8 +743,8 @@ def _yawn_pat(cv, f, r):
 
 @prop("zipped_lips", replaces=("extras", "mouth"), wants={"tilt": 0.0})
 def _zipped(cv, f, r):
-    s, d = r.side(), _dress(r, solid=False)
-    x, y = f.at(15.5, 22)
+    s, d = r.side(), _dress(r, big=0, solid=False)
+    x, y = f.at(15.5, 21)
     w = 6
     at = _beats(r, -w, w) if r.chance("pulling", 0.7) else w - 2
     cv.box(x - w - 1, y - 2, x + w + 1, y + 2, 0, 0)
@@ -756,7 +757,10 @@ def _zipped(cv, f, r):
         else:
             cv.set(x + s * u, y - 1, 1)
             cv.set(x + s * u, y + 1 + round(f.open), 1)
-    _put(cv, PINCH, x + s * at, y + 1, d, (x + s * 16, 46), flip=s < 0, clear=0)
+    u = x + s * at
+    cv.box(u - 1, y - 1, u + 1, y + 1, 1)
+    cv.line([(u, y + 2), (u, y + 4)])
+    _put(cv, PINCH, u, y + 4, d, (u + s * 4, 46), flip=s < 0)
 
 
 @prop("eyelid_pull", replaces=("extras", "mouth"), wants={"tilt": (-0.3, 0.3)})

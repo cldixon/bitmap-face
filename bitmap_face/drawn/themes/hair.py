@@ -234,11 +234,11 @@ def _afro(cv, f, r):
 @_worn("beehive", ROOM_ABOVE | {"at_y": 1.0, "head_h": 0.0})
 def _beehive(cv, f, r):
     p, wob = _spots(cv, f), _step(r.wave(0.8))
-    tall = r.real("tall", 8, 10.5)
+    tall = r.real("tall", 10, 12.5)
     base = -f.ry * 0.62
     t = np.clip((base - p.y) / (tall + 0.3 * f.ry), 0, 1.2)
     lean = wob * (t > 0.5)
-    wide = f.rx * (0.95 - 0.2 * t) * np.sqrt(np.clip(1.04 - t**3, 0, 1))
+    wide = f.rx * (0.86 - 0.32 * t) * np.sqrt(np.clip(1.04 - t**3, 0, 1))
     hive = (np.abs(p.x - lean) <= wide) & (p.y <= base + 2) & (t < 1.05)
     window = p.y > base - 1.5 + 0.03 * p.fx**2 * r.pick("line", (1, -0.4)) + p.up
     sides = _grow(f.head, 1) & (np.abs(p.x) > 0.74 * f.rx) & (p.y < f.ry * 0.2) & (p.y > base)
@@ -392,18 +392,18 @@ def _mohawk(cv, f, r):
         shaved = f.head & (p.y < -f.ry * 0.45 + 0.02 * p.x**2) & ~space._boundary(f.head)
         cv.shade(shaved & ~f.keep, 0.25)
     if r.chance("fan"):
-        n, wide = r.whole("points", 4, 6), r.real("wide", 0.3, 0.55)
+        n, wide = r.whole("points", 3, 5), r.real("wide", 0.18, 0.32)
         fin = f.head & (np.abs(p.x) < wide * f.rx) & (p.y < -f.ry * 0.7)
         for i in range(n):
             a = 2 * i / (n - 1) - 1
             x, y = _root(f, a * wide * 0.8, -0.88)
             wag = _step(r.wave(0.7))
-            tip = x + a * 4.5 + wag, y - r.real("tall", 8, 10) + 2.5 * a * a
+            tip = x + a * 2.5 + wag, y - r.real("tall", 8, 10) + 2.5 * a * a
             fin |= _rope(cv, ((x, y), ((x + tip[0]) / 2, y - 4), tip), 2.0, 0.4)
         _lay(cv, f, fin, tone)
         return
     # Brushed up into one crest, with a toothed edge.
-    wide, tall = r.real("crest", 3.5, 5.5), r.real("tall", 5, 8)
+    wide, tall = r.real("crest", 2.0, 3.5), r.real("tall", 6, 9)
     lean = r.real("lean", -0.35, 0.35) + 0.12 * r.wave()
     x = p.x + lean * (p.y + f.ry)
     teeth = np.abs(np.floor(p.x) % 4 - 1.5)
@@ -675,27 +675,27 @@ def _balding(cv, f, r):
 
 @_worn("comb_over", ROOM_ROUND | {"head_h": (0.3, 0.9), "at_y": (0.8, 1.0)})
 def _comb_over(cv, f, r):
-    p, tone, s = _spots(cv, f), _tone(r, "black", "black", "light"), r.side()
-    for k in (-1, 1):
-        patch = _grow(f.head, 1) & (p.x * k > 0.8 * f.rx) & (p.y < f.ry * 0.15)
-        _lay(cv, f, patch & (p.y > -f.ry * 0.6), tone)
-    lift = max(0.0, r.wave(1.0)) * r.pick("breeze", (1, 3, 5))
-    n = r.whole("strands", 2, 4)
-    for i in range(n):
-        over = r.real(f"over{i}", 0.45, 0.8)
+    """Bald on top: what grows low on one side is laid right over to the other."""
+    p, tone, s = _spots(cv, f), _tone(r, "black", "black", "grey"), r.side()
+    x, ragged = p.x * s, np.floor(p.Y) % 2
+    side = _grow(f.head, 1) & (p.y < 0.12 * f.ry)
+    root = side & (x > 0.74 * f.rx - ragged) & (p.y > -0.5 * f.ry)
+    far = side & (-x > 0.88 * f.rx - ragged) & (p.y > -0.25 * f.ry)
+    _lay(cv, f, root | far, tone)
+    lift = max(0.0, r.wave(1.0)) * r.pick("breeze", (1, 2, 3))
+    brow = f.at(15.5, 7)[1] - 2
+    # one strand inside the skull's line and one or two outside it, a clear pixel apart
+    for i, d in enumerate((2.0, -2.0, 4.0)[: r.whole("strands", 2, 3)]):
+        reach = 0.35 + 2.3 * r.real(f"over{i}", 0.6, 0.95)
         points = []
-        for t in np.linspace(0, 1, 14):
-            u = s * (0.9 - (0.9 + over) * t)
-            v = (
-                -math.sqrt(max(1 - u * u, 0))
-                - 0.02
-                + 0.13 * i * math.sin(math.pi * min(t + 0.2, 1))
-            )
+        for t in np.linspace(0, 1, 16):
+            a = 0.35 + (reach - 0.35) * t
+            u, v = s * math.cos(a) * (1 + d / f.rx), -math.sin(a) * (1 + d / f.ry)
             x, y = _root(f, u, v)
-            points.append((x, y - (lift + 1 if i == 0 else 0) * math.sin(math.pi * t / 1.6)))
+            points.append((x, y - (lift * t * t if d > 0 else 0)))
         line = Pen()
         line.line(points)
-        cv.px[(line.px > 0) & ~f.keep] = 1
+        cv.px[(line.px > 0) & ~f.keep & ((cv._ys < brow) | (d > 0))] = 1
 
 
 # -- beards and moustaches ---------------------------------------------------------
@@ -815,13 +815,16 @@ def _stubble(cv, f, r):
 
 @_worn("sideburns", SHORT)
 def _sideburns(cv, f, r):
-    p, tone, puff = _spots(cv, f), _tone(r), r.whole("puff", 1, 2)
-    low = f.ry * r.real("low", 0.3, 0.7)
-    flare = r.real("flare", 0.0, 0.5)
-    inner = f.rx * 0.84 - flare * np.clip(p.y + 0.2 * f.ry, 0, 20)
-    burn = _grow(f.head, puff) & (np.abs(p.x) > inner) & (p.y < low) & (p.y > -0.75 * f.ry)
-    line = -f.ry * 0.7 + p.up + 0.03 * p.fx**2
-    cap = _grow(f.head, puff) & (p.y < line) if r.chance("hair", 0.75) else burn
+    """Chops: thin at the temple, broad and square on the jaw."""
+    p, tone = _spots(cv, f), _tone(r, "black", "black", "grey")
+    low = f.ry * r.real("low", 0.4, 0.7)
+    flare = r.real("flare", 0.15, 0.35)
+    left, right = f.head.argmax(1)[:, None], 31 - f.head[:, ::-1].argmax(1)[:, None]
+    deep = np.minimum(cv._xs - left, right - cv._xs)  # how far in from the cheek's edge
+    burn = f.head & (deep < 2 + flare * np.clip(p.y + 0.5 * f.ry, 0, 20))
+    burn &= (p.y < low) & (p.y > -0.75 * f.ry)
+    line = -f.ry * 0.74 + p.up + 0.03 * p.fx**2
+    cap = _grow(f.head, 1) & (p.y < line) if r.chance("hair", 0.6) else burn
     _lay(cv, f, burn | cap, tone)
 
 

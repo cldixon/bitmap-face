@@ -2,21 +2,25 @@
 Gestures: hands and arms beside or below the face, never on it.
 
 Hands are drawn as rows of characters: '#' ink, '.' skin, ':' a crease, '_' a
-hole, ' ' nothing. An outlined hand shows skin as paper and creases as ink; a
+hole seen through the hand, ' ' nothing. An outlined hand shows skin as paper and creases as ink; a
 gloved (solid) hand is the other way round, so every hand comes in two styles.
 """
 
 from __future__ import annotations
 
+import math
+
 from bitmap_face.drawn.kit import prop
 
-_OUTLINE = str.maketrans({":": "#", "_": "."})
+_OUTLINE = str.maketrans({":": "#", "_": "#"})
 _SOLID = str.maketrans({".": "#", ":": ".", "_": "."})
 SLEEVES = ("bare", "bare", "cuff_dark", "cuff_light", "dark", "stripe", "tone")
 
 ONE = {"head_w": (0.0, 0.4), "head_h": (0.0, 0.35), "at_y": (-1.0, -0.5), "at_x": (-1.0, 1.0)}
 TWO = {"head_w": (0.0, 0.2), "head_h": (0.0, 0.3), "at_y": (-1.0, -0.6), "at_x": (-0.2, 0.2)}
 MID = {"head_w": (0.0, 0.5), "head_h": (0.0, 0.2), "at_y": (-1.0, -0.7), "at_x": (-0.5, 0.5)}
+
+LOW = MID | {"head_h": (-0.35, 0.0)}
 
 THUMB = (
     "  ##    ",
@@ -41,13 +45,14 @@ FIST = (
     "  ####   ",
 )
 KNUCKLES = (
-    "  # # # #  ",
-    " #.#.#.#.# ",
-    "##.:.:.:.# ",
-    "#.#:::::::#",
-    "#.#.......#",
-    " ##......# ",
-    "  #######  ",
+    " ## ## ## ##  ",
+    "#..:..:..:..# ",
+    "#..:..:..:..# ",
+    "#..:..:..:..# ",
+    "#.::::::::::.#",
+    "#.........:..#",
+    " #.......:..# ",
+    "  ##########  ",
 )
 POINT = (
     "  ###       ",
@@ -58,98 +63,79 @@ POINT = (
     "#...:..#    ",
     " ######     ",
 )
-AT_YOU = (
-    "  #####  ",
-    " #.....# ",
-    "#..###..#",
-    "#.#___#.#",
-    "#:#___#:#",
-    "#.#___#.#",
-    "#..###..#",
-    " #.:.:.# ",
-    "  #####  ",
-)
 OK_RING = (
-    "    # # # ",
-    "   #.#.#.#",
-    "   #.:.:.#",
-    " ###.:.:.#",
-    "#___#....#",
-    "#___#....#",
-    " ###....# ",
-    "   #...#  ",
-    "   ####   ",
-)
-CROSSED = (
-    "   ##   ",
-    "  #..#  ",
-    " ##..#  ",
-    "#.#:.#  ",
-    "#..#.#  ",
-    " #.:.#  ",
-    " #.:.###",
-    "##.:.:.#",
-    "#......#",
-    " #....# ",
-    "  ####  ",
-)
-PEACE = (
-    " #     # ",
-    "#.#   #.#",
-    "#.#   #.#",
-    " #.# #.# ",
-    " #.# #.# ",
-    "  #.#.###",
-    " ##.:.:.#",
-    "#.:....:#",
-    " #.....# ",
-    "  #####  ",
-)
-MITTEN = (
-    "   ## ",
-    "  #..#",
-    "  #..#",
-    " #...#",
-    "##...#",
-    "#.:..#",
-    "#...# ",
-    " #..# ",
-    " ###  ",
+    "      ## ##",
+    "   ###.##.#",
+    "  #.##.##.#",
+    "  #.##.##.#",
+    " ##.:.::.:#",
+    "#..__.....#",
+    "#.____...# ",
+    "#.____...# ",
+    "#..__...#  ",
+    " #.....#   ",
+    "  #####    ",
 )
 PRAY = (
-    "   #   ",
-    "  #:#  ",
-    "  #:#  ",
-    " #.:.# ",
-    " #.:.# ",
-    " #.:.# ",
-    "#..:..#",
-    "#..:..#",
-    " #.:.# ",
+    "      #      ",
+    "     #:#     ",
+    "    #.:.#    ",
+    "    #.:.#    ",
+    "    #.:.#    ",
+    "   #..:..#   ",
+    "   #..:..#   ",
+    "  ###.:.###  ",
+    " ####.:.#### ",
+    "######:######",
 )
 HEART = (
     "  ###   ###  ",
-    " #.:.#:#.:.# ",
-    "#..##...##..#",
-    "#:#__#.#__#:#",
-    "#.#___#___#.#",
-    "#..#_____#..#",
-    " #..#___#..# ",
-    "  #..#_#..#  ",
-    "   #..#..#   ",
-    "    #.:.#    ",
+    " #...# #...# ",
+    "#.__..#..__.#",
+    "#.___.:.___.#",
+    "#.____:____.#",
+    "#..___:___..#",
+    " #..__:__..# ",
+    "  #.._:_..#  ",
+    "   #.....#   ",
+    "    #...#    ",
     "     ###     ",
 )
 FLEX = (
-    "  ###       ",
-    " #.:.#      ",
-    " #...#      ",
-    " #..#  ##   ",
-    " #..###..#  ",
-    " #........# ",
-    " #.........#",
-    "  #........#",
-    "   #########",
+    "  #####        ",
+    " #.:::.#       ",
+    " #.:::.#       ",
+    " #.....#       ",
+    "  #...#        ",
+    "  #...#  ####  ",
+    "  #...###....# ",
+    "  #...........#",
+    "  #...........#",
+    "   #.........# ",
+    "    #########  ",
+)
+OPEN = (
+    "   ##      ",
+    "  #.#      ",
+    " #..###### ",
+    "#........:#",
+    "#....:::::#",
+    "#........# ",
+    " #...::::# ",
+    "  ######   ",
+)
+CLAP = (
+    "        ## ",
+    "       #..#",
+    "      #...#",
+    "     #...:#",
+    "   ###...:#",
+    "  #..#...:#",
+    "   #.....# ",
+    "  ##.....# ",
+    " ####...#  ",
+    "########   ",
+    "######     ",
 )
 GRIP = (
     " # # # ",
@@ -223,12 +209,6 @@ def _palm(ups=(1, 1, 1, 1), long=1.0, thumb=True, palm=5) -> list[str]:
     return ["".join(row) for row in g]
 
 
-def _sideways(rows: list[str]) -> list[str]:
-    """Turn a hand a quarter: fingers that stood now point right, the thumb is on top."""
-    h, w = len(rows), len(rows[0])
-    return ["".join(rows[h - 1 - c][r] for c in range(h)) for r in range(w)]
-
-
 def _sleeve(cv, x, y, r, half=3, lean=0.0, kind=None) -> None:
     """An arm from a wrist at (x, y) down and off the picture."""
     kind = kind or r.pick("sleeve", SLEEVES)
@@ -271,11 +251,13 @@ def _pair(f) -> tuple[int, int]:
 
 
 def _dots(cv, f, x, y, points) -> None:
-    """Loose marks (motion, shine), left out altogether where they would touch the head."""
+    """Loose marks (motion, shine): all of them, or none where one would touch the head or an edge."""
     spots = [(x + dx, y + dy) for dx, dy in points]
-    near = [f.head[max(0, v - 1) : v + 2, max(0, u - 1) : u + 2].any() for u, v in spots
-            if 0 <= u < 32 and 0 <= v < 32]  # fmt: skip
-    if len(near) == len(spots) and not any(near):
+    if all(
+        0 <= u < 32 and 0 <= v < 32
+        and not f.head[max(0, v - 1) : v + 2, max(0, u - 1) : u + 2].any()
+        for u, v in spots
+    ):  # fmt: skip
         for u, v in spots:
             cv.set(u, v, 1)
 
@@ -335,13 +317,9 @@ def _count(cv, f, r):
     n = r.whole("count", 1, 5)
     thumb = n == 5 or (n <= 3 and r.chance("thumb first", 0.35))
     k = n - 1 if thumb else n
-    rows = _palm(tuple(i < k for i in range(4)), long=r.pick("long", (0.8, 1.0)), thumb=thumb)
+    long = 1.25 if k == 1 else r.pick("long", (0.8, 1.0))
+    rows = _palm(tuple(i < k for i in range(4)), long=long, thumb=thumb) if k else THUMB
     _one(cv, f, r, rows)
-
-
-@prop("peace_sign", wants=ONE)
-def _peace(cv, f, r):
-    _one(cv, f, r, PEACE)
 
 
 @prop("thumbs_up", wants=ONE)
@@ -356,7 +334,8 @@ def _thumbs_down(cv, f, r):
     rows = _rows(THUMB)
     s, x, y = _spot(f, r, 8, len(rows))
     y = min(y, 28)
-    if r.chance("arm", 0.6):
+    room = 31 - x if s > 0 else x
+    if room > 6 and r.chance("arm", 0.7):
         cv.box(x, y - 8, 15 + 17 * s, y - 4, fill=1 if r.chance("dark") else 0)
     _put(cv, x, y, rows, s < 0, r.chance("glove", 0.3), up=True)
 
@@ -364,11 +343,6 @@ def _thumbs_down(cv, f, r):
 @prop("ok_ring", wants=ONE)
 def _ok(cv, f, r):
     _one(cv, f, r, OK_RING)
-
-
-@prop("crossed_fingers", wants=ONE)
-def _crossed(cv, f, r):
-    _one(cv, f, r, CROSSED, w=8)
 
 
 @prop("fist_raised", wants=ONE)
@@ -380,11 +354,12 @@ def _fist(cv, f, r):
 
 @prop("fist_bump", wants=ONE)
 def _bump(cv, f, r):
-    _, x0, y0 = _one(cv, f, r, KNUCKLES, w=10)
+    _, x0, y0 = _one(cv, f, r, KNUCKLES, w=12, half=4)
     far = 1 if r.beat < 0.5 else 2
+    marks = [(0, -1 - far), (0, -2 - far)]
     for k in (-1, 1):
-        _dots(cv, f, x0 + 5 + k * (6 + far), y0 - far, [(0, 0), (k, -1)])
-    _dots(cv, f, x0 + 5, y0 - 1 - far, [(0, 0), (0, -1)])
+        marks += [(k * (6 + far), -far), (k * (7 + far), -far - 1)]
+    _dots(cv, f, x0 + 6, y0, marks)
 
 
 @prop("point_sideways", wants=ONE)
@@ -396,14 +371,6 @@ def _point_side(cv, f, r):
     _put(cv, x, y, rows, s < 0, r.chance("glove", 0.3))
     if r.chance("dash", 0.5):
         _dots(cv, f, x + 8 * s, y - 4, [(0, 0), (s, 0)])
-
-
-@prop("point_at_you", wants=ONE)
-def _at_you(cv, f, r):
-    _, x0, y0 = _one(cv, f, r, AT_YOU)
-    far = 1 if r.beat < 0.5 else 2
-    for kx, ky in ((-1, -1), (1, -1)):
-        _dots(cv, f, x0 + 4 + kx * (5 + far), y0 + 4 + ky * (5 + far), [(0, 0), (kx, ky)])
 
 
 def _both(cv, f, r, rows, y, lean=(0, 0), lift=(0, 0)) -> tuple[int, int]:
@@ -436,54 +403,49 @@ def _cheer(cv, f, r):
 
 @prop("shrug_palms", wants=TWO)
 def _shrug(cv, f, r):
-    rows = _sideways(_palm(long=0.75, palm=4))
-    xl, xr = _pair(f)
-    y, glove = 30 - r.whole("low", 0, 2), r.chance("glove", 0.25)
-    wide = r.chance("thick arms")
-    for x, s in ((xl, -1), (xr, 1)):
-        elbow = (f.cx + 4 * s, 31)
-        for k in range(1 + wide):
-            cv.line([(x - 3 * s, y - 2 + 2 * k), (elbow[0] - 2 * k * s, 31)])
-        _put(cv, x, y, rows, s < 0, glove)
-
-
-def _two_sleeves(cv, x, y, r, gap=3, lean=0.6, half=2) -> None:
-    kind = r.pick("sleeve", SLEEVES)
+    glove, dark = r.chance("glove", 0.25), r.chance("dark")
+    lift = r.whole("high", 0, 2) + round(0.5 + r.wave(0.5))
     for s in (-1, 1):
-        _sleeve(cv, x + s * gap, y, r, half, s * lean, kind)
+        wrist, y = 15.5 + 7.5 * s, 29 - lift
+        arm = [(wrist, y - 5), (wrist, y), (15.5 + 3.5 * s, 34), (15.5 - 0.5 * s, 34)]
+        cv.poly(arm, fill=int(dark))
+        _put(cv, 15.5 + 10.5 * s, y, OPEN, s < 0, glove)
 
 
-@prop("applause", wants=MID)
+@prop("applause", wants=LOW)
 def _applause(cv, f, r):
-    apart = 0 if r.beat < 0.5 else 2
-    x, y, glove = round(f.cx), 31 - r.whole("low", 0, 1), r.chance("glove", 0.3)
-    _two_sleeves(cv, x, y, r, gap=4 + apart)
-    _put(cv, x - 2 - apart, y, MITTEN, False, glove)
-    _put(cv, x + 3 + apart, y - 1, MITTEN, True, glove)
+    apart = round(1.5 - 1.5 * math.cos(2 * math.pi * r.beat))
+    x, y, glove = round(f.cx), 32 - r.whole("low", 0, 1), r.chance("glove", 0.25)
+    for s in (-1, 1):
+        _put(cv, x + s * (5 + apart), y, CLAP, s > 0, glove)
     if not apart:
-        _dots(cv, f, x, y - 11, [(0, 0), (0, -1), (-4, 1), (-5, 0), (4, 1), (5, 0)])
+        for s in (-1, 1):
+            _dots(cv, f, x + 5 * s, y - 9, [(0, 0), (s, -1)])
+            _dots(cv, f, x + 7 * s, y - 6, [(0, 0), (s, 0)])
 
 
-@prop("praying_hands", wants=MID)
+@prop("praying_hands", wants=LOW)
 def _pray(cv, f, r):
-    x, y = round(f.cx), 31 - r.whole("low", 0, 2)
-    _two_sleeves(cv, x, y, r, gap=2, lean=r.pick("elbows", (0.5, 1.0)))
-    _put(cv, x, y, PRAY, solid=r.chance("glove", 0.3))
-    if r.chance("glow", 0.4):
+    x, y = round(f.cx), 32 - r.whole("low", 0, 1)
+    cuffs = r.whole("cuffs", 0, 2)
+    rows = PRAY[: len(PRAY) - cuffs] if cuffs else PRAY
+    _put(cv, x, y, rows, solid=r.chance("glove", 0.25))
+    if r.chance("glow", 0.5):
         k = 1 if r.beat < 0.5 else 2
         for s in (-1, 1):
-            _dots(cv, f, x + s * (4 + k), y - 8, [(0, 0), (s, -1)])
+            _dots(cv, f, x + s * (4 + k), y - 6, [(0, 0), (s, -1)])
 
 
 @prop("hand_heart", wants=MID)
 def _heart(cv, f, r):
-    x, y = round(f.cx), 31 - r.whole("low", 0, 1)
-    kind = r.pick("sleeve", SLEEVES)
+    x, y = round(f.cx), 32 - r.whole("low", 0, 1)
+    kind = r.pick("sleeve", ("bare", "dark", "cuff_dark"))
     for s in (-1, 1):
-        _sleeve(cv, x + 5 * s, y - 3, r, half=2, lean=0.5 * s, kind=kind)
-    _put(cv, x, y, HEART, solid=r.chance("glove", 0.3))
-    if r.chance("beat", 0.5) and r.beat < 0.5:
-        cv.art(x, y - 5, "#.#\n###\n.#.", anchor="centre")
+        _sleeve(cv, x + 6 * s, y - 4, r, half=2, lean=0.8 * s, kind=kind)
+    _put(cv, x, y, HEART, solid=r.chance("glove", 0.4))
+    if r.beat < 0.5 and r.chance("beat", 0.6):
+        for s in (-1, 1):
+            _dots(cv, f, x + 8 * s, y - 9, [(0, 0), (s, -1)])
 
 
 @prop("blank_card", wants=MID)
@@ -512,33 +474,27 @@ def _card(cv, f, r):
 @prop("flexed_arm", wants=ONE)
 def _flex(cv, f, r):
     rows = list(_rows(FLEX))
-    pumped = r.beat >= 0.5
-    if pumped:
-        rows[3:5] = [" #..#  ###  ", " #..###...# "]
-    s, x, y = _spot(f, r, 11, len(rows))
-    y = max(y, 28)
-    x0, y0 = _put(cv, x, y, rows, s > 0, r.chance("glove", 0.2))
+    if r.beat >= 0.5:  # the muscle jumps
+        rows[4:7] = ["  #...#  ###  ", "  #...# #...# ", "  #...##.....#"]
+    s, x, y = _spot(f, r, 13, len(rows))
+    x0, y0 = _put(cv, x, max(y, 28), rows, s > 0, r.chance("glove", 0.2))
     if r.chance("sleeve", 0.6):
-        a = x0 + (0 if s > 0 else 9)
-        cv.shade(cv.mask(lambda u, v: (u >= a) & (u <= a + 2) & (v > y0 + 5) & (v < y)), 0.5)
-    if pumped:
-        _dots(cv, f, x0 + (3 if s > 0 else 8), y0 + 1, [(0, 0), (0, -1), (2 * s, 1), (3 * s, 0)])
+        a = x0 + (1 if s > 0 else 10)
+        cv.shade(cv.mask(lambda u, v: (u >= a) & (u <= a + 2) & (v > y0 + 7) & (v < y0 + 10)), 0.5)
 
 
 @prop("reaching_out", wants=ONE)
 def _reach(cv, f, r):
-    rows = _sideways(_palm(long=1.0, palm=4))
     s = _side(f, r)
-    go = 1 if r.beat >= 0.5 else 0
-    x = (26 if s > 0 else 5) + s * go
-    y = 31 - r.whole("low", 0, 2)
+    x = (26 if s > 0 else 5) + s * (r.beat >= 0.5)
+    y = 31 - r.whole("low", 0, 1)
     kind = r.pick("sleeve", ("bare", "dark", "tone"))
-    a, b = sorted((round(f.cx) - 2 * s, x - 4 * s))
-    cv.box(a, y - 9, b, y - 2, edge=None)
-    cv.box(a, y - 8, b, y - 3, fill=1 if kind == "dark" else 0)
+    a, b = sorted((round(f.cx) - r.whole("arm", 2, 7) * s, x - 4 * s))
+    cv.box(a - 1, y - 6, b + 1, y + 1, edge=None)
+    cv.box(a, y - 5, b, y, fill=1 if kind == "dark" else 0)
     if kind == "tone":
-        cv.shade(cv.mask(lambda u, v: (u > a) & (u < b) & (v > y - 8) & (v < y - 3)), 0.5)
-    _put(cv, x, y, rows, s < 0, r.chance("glove", 0.3))
+        cv.shade(cv.mask(lambda u, v: (u > a) & (u < b) & (v > y - 5) & (v < y)), 0.5)
+    _put(cv, x, y, OPEN, s < 0, r.chance("glove", 0.3))
 
 
 def _wall(cv, top, style) -> None:

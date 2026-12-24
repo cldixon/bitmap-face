@@ -17,7 +17,6 @@ from bitmap_face.drawn.kit import prop
 ANGRY = {"tilt_l": (0.4, 1.0), "tilt_r": (0.4, 1.0), "curve": (-1.0, -0.3)}
 SAD = {"tilt_l": (-1.0, -0.4), "tilt_r": (-1.0, -0.4), "curve": (-1.0, -0.3)}
 LOW = {"head_h": (0.0, 0.15), "at_y": (0.8, 1.0)}  # room above the head
-HIGH = {"head_h": (0.0, 0.15), "at_y": (-1.0, -0.8)}  # room below it
 SMALL = {"head_w": (0.0, 0.15), "head_h": (0.0, 0.15)}
 ASIDE = {"head_w": (0.0, 0.15), "at_x": (-1.0, -0.7)}  # room on the right
 
@@ -95,23 +94,10 @@ BOLT = """
  ##
  #
 """
-DROP = """
-  #
- #.#
-#...#
-#...#
- ###
-"""
 DROP_SMALL = """
  #
 ###
 ###
-"""
-DROP_SIDE = """
-   ##
- ##..#
-#....#
- ####
 """
 NOTE = """
   #
@@ -183,6 +169,74 @@ EXCLAIM = """
 
 ##
 """
+CLOUDS = (
+    """
+      ######   #####
+  ####......###.....##
+ #....................#
+#......................##
+#........................#
+#........................#
+ ########################
+""",
+    """
+     #####    ######
+   ##.....####......##
+ ##...................##
+#.......................#
+#.......................#
+ #######################
+""",
+    """
+    ###
+  ##...####
+ #.........##
+#............#
+#............#
+ ############
+""",
+    """
+      ####
+  ####....#
+ #.........##
+#............#
+#............#
+#............#
+ ############
+""",
+)
+SWEAT = """
+  ##
+ #..#
+#...#
+#..#
+###
+"""
+SWEAT_SMALL = """
+ ##
+###
+##
+"""
+WIND = (
+    """
+   ##
+     #
+#####
+
+#######
+       #
+     ##
+""",
+    """
+    ##
+      #
+ #####
+
+ ######
+       #
+     ##
+""",
+)
 FLAMES = (
     """
   #
@@ -271,28 +325,6 @@ ANGEL_SOLID = """
 """
 
 
-SCRIBBLES = (
-    """
-  ###  ##
- #   ##  #
-#  ##  # #
-# #  ## #
- # ##  #
-  #  ##  #
-   ##  ##
-""",
-    """
- ##   ###
-#  # #   #
-#  ##  # #
- ## # #  #
-  # ##  #
- #  # ##
-  ##
-""",
-)
-
-
 # --------------------------------------------------------------------------- helpers
 
 
@@ -350,25 +382,11 @@ def _toned(text: str, tone: str) -> str:
     )
 
 
-def _cloud(cv, r, x: float, base: float, w: float, tone: str = "open") -> np.ndarray:
-    """A flat-bottomed cloud of two or three bumps, `w` wide, sitting on row `base`."""
-    n = max(2, round(w / 5.5))
-    mask = cv.ellipse_mask(x, base - 1.2, w / 2, 1.8)
-    for i in range(n):
-        bx = x - w / 2 + (i + 0.5) * w / n + r.real(f"bump x{i}", -0.8, 0.8)
-        rad = min(w / (n * 2) * r.real(f"bump r{i}", 1.0, 1.35), (base - 1.5) / 1.5)
-        rad *= 1.0 if i == r.whole("tallest", 0, n - 1) else 0.8
-        mask |= cv.ellipse_mask(bx, base - 1.5 - rad * 0.5, rad, rad)
-    mask &= cv._ys <= base
-    cv.px[_grow(mask)] = 0
-    if tone == "solid":
-        cv.px[mask] = 1
-    elif tone == "dither":
-        cv.shade(mask, 0.5)
-        cv.shape(mask, fill=None)
-    else:
-        cv.shape(mask)
-    return mask
+def _cloud(cv, r, x: float, base: float, tone: str, big: bool = False) -> None:
+    """A flat-bottomed cloud sitting on row `base`."""
+    art = CLOUDS[r.whole("cloud", 0, 1) + (0 if big else 2)]
+    h = len(art.strip("\n").split("\n"))
+    _put(cv, x, base - (h - 1) / 2, _toned(art, tone), flip=r.chance("cloud flip"))
 
 
 def _free(f, x: float, y: float, pad: int = 1) -> bool:
@@ -382,31 +400,43 @@ def _free(f, x: float, y: float, pad: int = 1) -> bool:
 # --------------------------------------------------------------------------- anger, heat
 
 
-@prop("steam_from_ears", wants={**SMALL, "at_y": (0.6, 1.0), **ANGRY})
+PUFFS = (
+    "##\n##",
+    """
+ ##
+#..#
+#..#
+ ##
+""",
+    """
+  ##
+ #..##
+#.....#
+#.....#
+ #####
+""",
+)
+
+
+@prop("steam_from_ears", wants={**SMALL, "at_x": 0, "at_y": (0.8, 1.0), **ANGRY})
 def _steam(cv, f, r):
-    design = r.pick("design", ("puffs", "jets", "clouds"))
-    n = r.whole("count", 2, 3)
+    design = r.pick("design", ("puffs", "jets", "trail"))
+    tone = r.pick("tone", ("open", "open", "solid"))
+    n = 2 if design == "jets" else 3
     for s in (-1, 1):
-        ex, ey = int(f.cx + s * (f.rx + 1)), f.at(15.5, 14)[1]
-        if design == "clouds":
-            lift = round(r.wave(1, 0.25 * s))
-            cv.art(ex if s > 0 else ex - 1, ey - 2, "##\n\n##")
-            puff = cv.ellipse_mask(ex + s * 1.5, ey - 6 - lift, 2.6, 2.0)
-            puff |= cv.ellipse_mask(ex + s * 0.5, ey - 9 - lift, 2.0, 1.8)
-            cv.px[_grow(puff)] = 0
-            cv.shape(puff)
-            continue
+        ex, ey = f.cx + s * (f.rx + 1), f.at(15.5, 14)[1]
+        late = r.pick("late", (0, 0.5)) * (s > 0) / n
         for i in range(n):
-            t = (i + r.beat) / n
-            if design == "puffs":
-                rad = 1.0 + 2.0 * t
-                cv.oval(ex + s * (0.5 + 1.5 * t), ey - 1 - 14 * t, rad, rad)
-            else:
-                a = math.radians(-35 - 25 * i)
-                d0 = 1 + 3 * ((r.beat + i / 3) % 1)
-                cv.line([(ex + s * math.cos(a) * d, ey + math.sin(a) * d) for d in (d0, d0 + 3)])
+            t = ((i + r.beat) / n + late) % 1
+            size = 0 if t < 0.25 else 1 if t < 0.6 else 2
+            if design == "trail":
+                size = min(size, 1)
+            x = min(28.0, max(3.0, ex + s * (1 + 2 * t)))
+            _put(cv, x, max(2, ey - 2 - 13 * t), _toned(PUFFS[size], tone))
         if design == "jets":
-            cv.oval(ex + s * 1.5, ey - 9 - r.wave(1), 2.4, 1.8)
+            for dy in (0, 2):
+                d = 1 + (int(r.beat * 4) + dy) % 2
+                cv.line([(ex + s * d, ey + dy), (ex + s * (d + 2), ey + dy)])
 
 
 @prop("flames_on_head", replaces=("hat",), wants={**LOW, "tilt_l": (0.0, 1.0), "tilt_r": (0, 1)})
@@ -433,26 +463,24 @@ def _flames(cv, f, r):
 @prop("storm_cloud_lightning", replaces=("hat",), wants={**LOW, **ANGRY, **ASIDE})
 def _storm(cv, f, r):
     s = _roomy(f, r)
-    w = r.real("width", 13, 18)
+    w = 14
     x = f.cx + s * r.real("off", 4, 7)
     base = max(5, _top(f) - r.whole("gap", 0, 2))
     flash = r.beat < 0.55
-    design = r.pick("bolt", ("zigzag", "sprite", "fork"))
+    design = r.pick("bolt", ("long", "sprite", "fork"))
     bx = min(28, max(3, f.cx + s * (f.rx + r.real("bolt at", 3, 4.5))))
     if flash and design == "sprite":
         _put(cv, bx, base + 4, BOLT, flip=s < 0)
     elif flash:
-        pts, y = [(bx, base)], base
-        for k in range(r.whole("kinks", 3, 4)):
-            y += r.whole(f"fall{k}", 2, 4)
-            pts.append((bx + s * (1.5 if k % 2 == 0 else -1), y))
-            pts.append((bx + s * (-1.5 if k % 2 == 0 else 1), y))
+        fall = r.whole("fall", 4, 6)
+        pts = [(bx + 2, base), (bx - 1, base + fall), (bx + 2, base + fall)]
+        pts += [(bx - 1, base + 2 * fall), (bx + 1, base + 2 * fall), (bx - 1, base + 3 * fall)]
         cv.line(pts, ink=0, thick=3)
-        cv.line(pts, thick=2 if design == "zigzag" else 1)
+        cv.line(pts, thick=2 if design == "long" else 1)
         if design == "fork":
             mx, my = pts[2]
             cv.line([(mx, my), (mx + s * 3, my + 3), (mx + s * 2, my + 6)])
-    _cloud(cv, r, x, base, w, r.pick("tone", ("solid", "solid", "dither")))
+    _cloud(cv, r, x, base, r.pick("tone", ("solid", "solid", "dither")))
     if not flash and r.chance("rumble"):
         for k in (-1, 1):
             cv.line([(x + k * (w / 2 + 2), base - 4), (x + k * (w / 2 + 3), base - 2)])
@@ -490,9 +518,9 @@ def _static(cv, f, r):
     "gloom_lines_forehead", replaces=("hat",), wants={**SAD, "raise_l": (-1, 0), "raise_r": (-1, 0)}
 )
 def _gloom(cv, f, r):
-    design = r.pick("design", ("lines", "tone", "drips"))
+    design = r.pick("design", ("lines", "tone", "bars"))
     s = r.pick("where", (-1, 1, 0, 0))
-    pitch = 3 if design == "lines" else r.whole("pitch", 2, 3)
+    pitch = {"lines": 3, "bars": 4}.get(design) or r.whole("pitch", 2, 3)
     sink = 1 if r.beat > 0.5 else 0
     x0 = f.cx + s * f.rx * 0.3
     half = f.rx * (0.45 if s else 0.7)
@@ -507,32 +535,32 @@ def _gloom(cv, f, r):
         y1 = max(y1, y0 + 2 + i % 2)
         if design == "lines":
             cv.line([(x, y0), (x, y1)])
-        elif design == "drips":
-            cv.line([(x, y0), (x, y1 - 1)])
-            cv.art(x - 1, y1 - 1, "###\n###\n #")
+        elif design == "bars":
+            cv.box(x, y0, x + 1, y1, fill=1)
         else:
             band = (cv._xs >= x - 1) & (cv._xs <= x + pitch - 2) & (cv._ys >= y0) & (cv._ys <= y1)
-            cv.shade(band & f.head, 0.5 if i % 2 else 0.25)
+            cv.shade(band & f.head, 0.5)
 
 
 @prop(
     "personal_rain_cloud",
     replaces=("hat",),
-    wants={**LOW, "head_w": (0.0, 0.2), "curve": (-1.0, -0.2)},
+    wants={"head_w": 0, "head_h": 0, "at_y": 1, "curve": (-1.0, -0.2)},
 )
 def _rain(cv, f, r):
     s = r.side()
-    w = r.real("width", 17, 25)
-    x = f.cx + s * r.real("off", 0, 5)
-    base = max(5, _top(f) - r.whole("gap", 3, 4))
+    w = 28
+    x = 15.5 + (f.cx - 15.5) / 2 + s * r.real("off", 0, 2)
+    base = max(6, _top(f) - r.whole("gap", 3, 4))
     design = r.pick("rain", ("dashes", "slant", "drops"))
     lean = s if design == "slant" else 0
-    pitch = r.whole("pitch", 3, 4)
+    pitch = 5 if design == "drops" else r.whole("pitch", 3, 4)
+    fall = 6 if design == "drops" else 4
     for i, cx in enumerate(np.arange(x - w / 2 + 2, x + w / 2 - 1, pitch)):
-        shift = (r.beat * 4 + i * 1.7) % 4
-        for y in np.arange(base + 1 + shift, 32, 4):
+        shift = (r.beat * fall + i * 2.3) % fall
+        for y in np.arange(base + 1 + shift, 32, fall):
             px = cx + lean * (y - base) * 0.5
-            if not _free(f, px, y + 1, 1):
+            if not (_free(f, px, y, 0) and _free(f, px + lean, min(31, y + 1), 0)):
                 if _free(f, px, y, 0) and r.chance("splash"):
                     cv.set(int(px) - 1, int(y) - 1)
                     cv.set(int(px) + 1, int(y) - 1)
@@ -541,7 +569,7 @@ def _rain(cv, f, r):
                 cv.art(px - 1, y - 1, " # \n###")
             else:
                 cv.line([(px, y), (px + lean, y + 1)])
-    _cloud(cv, r, x, base, w, r.pick("tone", ("open", "dither", "solid")))
+    _cloud(cv, r, x, base, r.pick("tone", ("open", "dither", "solid")), big=True)
 
 
 @prop("broken_heart", replaces=("hat",), wants={**LOW, **SAD})
@@ -585,33 +613,25 @@ def _broken(cv, f, r):
     },
 )
 def _streams(cv, f, r):
-    design = r.pick("design", ("ribbons", "beads", "fountain"))
+    design = r.pick("design", ("ribbons", "beads", "rivers"))
     full = 2.2 + 2.4 * f.eye_size
     for s in (-1, 1):
-        if design == "fountain":
-            ex, ey = f.at(15.5 + s * 8.5, 13)
-            for k in range(r.whole("arcs", 1, 2)):
-                reach = min(4 + 2 * k, f.rx - 11) + r.wave(0.6, k / 2)
-                pts = [
-                    (ex + s * reach * t, ey - 5 * math.sin(t * 2.4) * (1 + 0.3 * k) + 6 * t * t)
-                    for t in np.linspace(0, 1, 10)
-                ]
-                cv.line(pts)
-                cv.art(pts[-1][0] - 1, pts[-1][1], DROP_SMALL, clear=1)
-            continue
-        ex, ey = f.at(15.5 + s * 5.5, 13)
+        ex, ey = f.at(15.5 + s * 6.5, 13)
         top = int(ey + full) + 1
-        bottom = int(f.cy + f.ry * r.real("length", 0.55, 0.9))
-        if design == "ribbons":
-            wide = r.whole("wide", 2, 3)
-            for y in range(top, bottom):
-                sway = round(math.sin((y - top) * 0.9 - r.beat * 2 * math.pi) * 0.6)
-                for dx in range(wide + 1):
-                    cv.set(ex + sway + dx - wide // 2, y, int(dx in (0, wide)))
-            cv.art(ex - wide // 2, bottom, "#" * (wide + 1) if wide == 2 else "#..#\n ##")
-        else:
-            for y in np.arange(top + (r.beat * 4 + (s > 0) * 2) % 4, bottom + 2, 4):
+        bottom = int(f.cy + f.ry * r.real("length", 0.55, 0.8))
+        if design == "beads":
+            for y in np.arange(top + (r.beat * 5 + (s > 0) * 2.5) % 5, bottom + 2, 5):
                 cv.art(ex - 1, y - 1, DROP_SMALL, clear=1)
+            continue
+        wide = 4 if design == "rivers" else r.whole("wide", 2, 3)
+        x0 = ex - wide // 2
+        cv.box(x0 - 1, top, x0 + wide + 1, bottom, edge=None)
+        for y in range(top, bottom):
+            cv.set(x0, y)
+            cv.set(x0 + wide, y)
+            if design == "rivers" and (y - int(r.beat * 4)) % 4 < 2:
+                cv.set(x0 + 2, y)
+        cv.art(x0 - 1, bottom, "#" + "." * (wide + 1) + "#\n " + "#" * (wide + 1))
 
 
 # --------------------------------------------------------------------------- joy, love
@@ -619,7 +639,7 @@ def _streams(cv, f, r):
 
 @prop("joy_sun_rays", wants={**SMALL, "curve": (0.4, 1.0)})
 def _rays(cv, f, r):
-    design = r.pick("design", ("lines", "long_short", "wedges", "dashes"))
+    design = r.pick("design", ("lines", "long_short", "beads", "dashes"))
     n = r.whole("count", 5, 8) * 2
     arc = r.pick("arc", (360, 360, 220))
     turn = r.real("turn", 0, 30)
@@ -627,10 +647,11 @@ def _rays(cv, f, r):
     for i in range(n):
         deg = -90 - arc / 2 + arc * (i + 0.5) / n + (turn if arc == 360 else 0)
         long = (i + swap) % 2
-        if design == "wedges":
-            if i % 2 == 0:
-                tip = 4 + swap
-                cv.poly([_out(f, deg - 7, 1.5), _out(f, deg + 7, 1.5), _out(f, deg, tip)], fill=1)
+        if design == "beads":
+            if long:
+                cv.art(*_out(f, deg, 3.5), "##\n##", anchor="centre")
+            else:
+                cv.line([_out(f, deg, 2), _out(f, deg, 4)])
         elif design == "dashes":
             d = 1.5 + 2 * r.beat
             cv.line([_out(f, deg, d), _out(f, deg, d + 1)])
@@ -781,6 +802,7 @@ def _blush(cv, f, r):
     "shock_burst",
     wants={
         **SMALL,
+        "at_y": (0.7, 1),
         "open": (0.3, 1),
         "open_l": (0.85, 1),
         "open_r": (0.85, 1),
@@ -798,15 +820,15 @@ def _shock(cv, f, r):
         return
     for g in range(r.whole("groups", 3, 5)):
         mid = -90 + (g - 1) * r.real("fan", 48, 60) + r.real("turn", -10, 10)
+        if design == "bangs":
+            if g < 3:
+                x, y = _out(f, -90 + (g - 1) * 48, 4)
+                art = EXCLAIM
+                _put(cv, x, max(3, y - pulse), art)
+            continue
         for k in (-1, 0, 1):
             deg, far = mid + k * 11, 3.5 + pulse * 0.8 - abs(k)
-            if design == "strokes":
-                cv.line([_out(f, deg, 1.5 + pulse * 0.8), _out(f, deg, far)])
-            elif k == 0:
-                cv.poly(
-                    [_out(f, deg, 1.2), _out(f, deg - 5, far + 1.5), _out(f, deg + 5, far + 1.5)],
-                    fill=1,
-                )
+            cv.line([_out(f, deg, 1.5 + pulse * 0.8), _out(f, deg, far)])
 
 
 @prop(
@@ -815,22 +837,15 @@ def _shock(cv, f, r):
     wants={**ASIDE, "sweat": 0, "raise_l": (0.2, 1), "raise_r": (0.2, 1)},
 )
 def _sweat(cv, f, r):
-    design = r.pick("design", ("beads", "open", "dashes"))
+    tone = r.pick("tone", ("open", "solid"))
     s = _roomy(f, r)
-    n = r.whole("count", 2, 4)
-    mid = r.real("aim", -55, -25)
+    n = r.whole("count", 2, 3)
+    mid = r.real("aim", -40, -20)
     for i in range(n):
-        deg = mid + (i - (n - 1) / 2) * r.real("fan", 20, 28)
-        deg = deg if s > 0 else 180 - deg
-        d = 1.5 + 2.5 * ((r.beat + i / n) % 1)
-        x, y = _out(f, deg, d)
-        if design == "beads":
-            _put(cv, x, y, " ##\n ##\n#", flip=s < 0)
-        elif design == "open":
-            _put(cv, x, y, DROP if i % 2 == 0 else DROP_SMALL)
-        else:
-            cv.line([(x, y), _out(f, deg, d + 1.5)])
-            cv.disc(*_out(f, deg, d + 3.5), 1.0)
+        deg = mid + (i - (n - 1) / 2) * r.real("fan", 34, 42)
+        x, y = _out(f, deg if s > 0 else 180 - deg, 3 + 2.5 * ((r.beat + i / n) % 1))
+        big = i == r.whole("big", 0, 1)
+        _put(cv, x, max(2, y), _toned(SWEAT if big else SWEAT_SMALL, tone), flip=s < 0)
 
 
 @prop("shivering_double_outline", wants={"head_w": (0.0, 0.4), "head_h": (0.0, 0.4)})
@@ -918,28 +933,30 @@ def _cold(cv, f, r):
             _put(cv, x, y, SNOW_SMALL)
 
 
-@prop("sigh_puff", wants={**ASIDE, "curve": (-0.6, 0), "open": (0.05, 0.25), "lid_top": (0.3, 0.8)})
+@prop(
+    "sigh_puff",
+    wants={
+        "head_w": 0,
+        "at_x": (-1, -0.9),
+        "curve": (-0.6, 0),
+        "open": (0.05, 0.25),
+        "lid_top": (0.3, 0.8),
+    },
+)
 def _sigh(cv, f, r):
     s = _roomy(f, r)
-    my = f.at(15.5, 22.5)[1]
-    design = r.pick("design", ("cloud", "three", "curl"))
+    y = f.at(15.5, 22.5)[1] + r.whole("drop", 0, 2)
+    edge = f.cx + s * f.rx
+    design = r.pick("design", ("cloud", "wind"))
+    tone = r.pick("tone", ("open", "open", "dither"))
     t = r.beat
-    x, y = f.cx + s * (f.rx + 3 + 2 * t), my + r.whole("drop", 0, 2) + 2 * t
-    if design == "cloud":
-        for k in (0, 2):
-            cv.line([(x - s * 5, y - k), (x - s * (7 + k), y - k)])
-        _cloud(cv, r, x, y + 1, r.real("size", 6, 7.5))
-    elif design == "three":
-        cv.line([(x - s * 2, y - 1), (x - s * 4, y - 1)])
-        cv.line([(x - s * 2, y + 1), (x - s * 5, y + 1)])
-        cv.art(x - 1, y - 3, "##\n  #\n  #\n##\n  #\n  #\n##", flip=s < 0, clear=1)
-    else:
-        pts = [
-            (x - s * 6 + s * k + s * 2.2 * math.cos(a), y + 2.2 * math.sin(a) * (1 - k / 16))
-            for k, a in enumerate(np.linspace(1.5, 9.5, 12))
-        ]
-        cv.line(pts, ink=0, thick=3)
-        cv.line(pts)
+    if design == "wind":
+        art = WIND[int(t * 2) % 2]
+        cv.art(edge + s * 5.5, y, art, flip=s < 0, clear=1, anchor="centre")
+        return
+    if t < 0.5:
+        cv.line([(edge + s * 1.5, y), (edge + s * 2.5, y)])
+    _put(cv, edge + s * (5 + 1.5 * t), y + 1, _toned(PUFFS[2], tone), flip=s < 0)
 
 
 @prop("spotlight_beam", wants={**SMALL, "at_y": (0.3, 1.0), "at_x": (-0.6, 0.6)})
@@ -978,30 +995,25 @@ def _spot(cv, f, r):
     wants={**LOW, "raise_l": (0.3, 1.0), "raise_r": (-1.0, -0.2)},
 )
 def _scribble(cv, f, r):
-    design = r.pick("design", ("tangle", "coil", "knot"))
-    x0, y0 = f.cx + r.real("off", -5, 5), _top(f) - 5
-    turn = r.beat * 2 * math.pi
-    if design == "tangle":
-        p, q = r.pick("knot", ((3, 2), (2, 3)))
-        a = r.real("wide", 7, 10)
-        pts = [
-            (x0 + a * math.sin(p * t + turn), y0 + 3.6 * math.sin(q * t))
-            for t in np.linspace(0, 2 * math.pi, 90)
-        ]
-    elif design == "coil":
-        loops, half = r.whole("loops", 2, 3), r.real("half", 6, 8)
+    design = r.pick("design", ("spiral", "pair"))
+    x0, y0 = f.cx + r.real("off", -4, 4), max(4, _top(f) - 5)
+    turn, way = r.beat * 2 * math.pi, r.side("way")
+    turns = r.real("turns", 1.5, 2.1)
+    spots = [(x0, way, 4.4)]
+    if design == "pair":
+        spots = [(x0 - 5, way, 4.4), (x0 + 5, -way, r.real("second", 2.8, 4.4))]
+    for x, hand, size in spots:
         pts = [
             (
-                x0 - half + 2 * half * t + 2.5 * math.sin(loops * 6.283 * t + turn),
-                y0 - 3.5 * math.cos(loops * 6.283 * t + turn),
+                x + size * t * hand * math.cos(turns * 6.283 * t + turn),
+                y0 + size * t * math.sin(turns * 6.283 * t + turn),
             )
-            for t in np.linspace(0, 1, 80)
+            for t in np.linspace(0, 1, 60)
         ]
-        pts.append((x0 + half + 1, y0 + 4))
-    else:
-        _put(cv, x0, y0, SCRIBBLES[r.whole("art", 0, 1)], flip=r.beat >= 0.5)
-        return
-    cv.line(pts)
+        cv.line(pts)
+    if design == "spiral":
+        for i in range(r.whole("specks", 0, 2)):
+            cv.art(x0 + (8 if i else -8), y0 + 1 - 2 * i, "##\n##", anchor="centre")
 
 
 @prop(
@@ -1032,6 +1044,7 @@ def _ellipsis(cv, f, r):
     x0, y0 = f.cx + r.real("off", -5, 5), _top(f) - r.whole("up", 4, 5)
     if r.chance("bubble"):
         s = r.side()
+        full, ring = "###\n###\n###", "#"
         cv.oval(x0, y0, gap + 4.5, 3.6)
         cv.art(x0 + s * 2 - 1, y0 + 3, "#.#\n## " if s < 0 else "#.#\n ##")
     for i in range(3):
@@ -1039,26 +1052,57 @@ def _ellipsis(cv, f, r):
         _put(cv, x0 + (i - 1) * gap, y0 - hop, full if i < lit else ring, clear=0)
 
 
+GEAR = (
+    """
+    ###
+ ## ### ##
+ #########
+  #######
+####...####
+####...####
+####...####
+  #######
+ #########
+ ## ### ##
+    ###
+""",
+    """
+  ##   ##
+  ### ###
+###########
+###########
+  ##...##
+  ##...##
+  ##...##
+###########
+###########
+  ### ###
+  ##   ##
+""",
+)
+
+
 @prop("gear_turning", replaces=("hat",), wants={**LOW, "head_w": (0.0, 0.5), "gaze_y": (-1, -0.3)})
 def _gear(cv, f, r):
     s = _roomy(f, r)
-    teeth = 6
-    big = r.real("size", 5.0, 5.8)
-    tone = r.pick("tone", ("open", "solid", "solid"))
-    gx, gy = f.cx + s * r.real("off", 5, 9), _top(f) - big + 1.5
-
-    def wheel(x, y, rad, n, phase):
-        d = np.hypot(cv._xs - x, cv._ys - y)
-        a = np.arctan2(cv._ys - y, cv._xs - x)
-        mask = (d <= rad - 2.0) | ((d <= rad) & (np.cos(n * (a - phase)) > 0.0))
-        cv.px[_grow(mask)] = 0
-        if tone == "dither":
-            cv.shade(mask, 0.5)
-        cv.shape(mask, fill=1 if tone == "solid" else None)
-        cv.oval(x, y, 1.6, 1.6, fill=0)
-
-    turn = r.beat * 2 * math.pi / teeth
-    wheel(gx, gy, big, teeth, turn)
+    x, y = min(26.0, max(5.0, f.cx + s * r.real("off", 5, 9))), max(5, _top(f) - 4)
+    wheels = [(x, y, 0)]
+    if r.chance("two", 0.4):
+        x = min(26.0, max(16.0, f.cx + 5.5))
+        wheels = [(x, y, 0), (x - 11, y, 1)]
+    for i, (gx, gy, phase) in enumerate(wheels):
+        art = GEAR[(int(r.beat * 4) + phase) % 2]
+        tone = r.pick(f"tone{i}", ("solid", "solid", "open"))
+        _put(cv, gx, gy, art)
+        if tone == "open":
+            inside = np.zeros((32, 32), bool)
+            x0, y0 = math.floor(gx - 4.5), math.floor(gy - 4.5)
+            for j, row in enumerate(art.strip("\n").split("\n")):
+                for k, c in enumerate(row):
+                    if c != " " and 0 <= x0 + k < 32 and 0 <= y0 + j < 32:
+                        inside[y0 + j, x0 + k] = True
+            cv.shape(inside)
+            cv.art(gx, gy, "###\n#.#\n###", anchor="centre")
 
 
 FISH = """

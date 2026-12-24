@@ -476,37 +476,50 @@ def _peeping(cv, f, r):
 
 @character("head_back_laughing")
 def _head_back(cv, f, r):
+    """Seen from below the chin: a big jaw, nostrils, a wide mouth, and eyes far up and small."""
     bob = round(r.wave(1)) if f.open > 0.3 else 0
-    p = _frame(f.cx, f.cy - 1 + bob, f.tilt * 0.3, 0.6 + 0.4 * f.sx)
+    p = _frame(f.cx, f.cy - 2 + bob, f.tilt * 0.3, 0.7 + 0.3 * f.sx)
+    neck = _mask([p(-7, 6), p(7, 6), p(9, 22), p(-9, 22)])
+    cv.shape(neck)
     for s in (-1, 1):
-        cv.line([p(s * 5.5, 8), p(s * 6.5, 20)])
-        cv.oval(*p(s * 11.5, 2), 1.8, 2.5)
-    cv.line([p(-16, 19), p(-6.5, 15)])
-    cv.line([p(16, 19), p(6.5, 15)])
-    head = _mask(_blob(p, 11.5, 10.5, taper=0.12, sq=2.3))
-    cv.shape(head)
-    _, ly = _local(cv, p)
-    hair = r.pick("hair", ("strip", "bald", "spikes", "long"))
-    if hair == "strip":
-        cv.px[head & (ly < -8.5)] = 1
-    if hair == "spikes":
-        for x in range(-6, 7, 3):
-            cv.line([p(x, -10), p(x * 1.3, -13)])
+        cv.line([p(s * 18, 19), p(s * 8.5, 16)])
+    if r.chance("apple", 0.6):
+        cv.arc(*p(0, 15), 2, 1.5, 200, 340)
+    hair = r.pick("hair", ("fringe", "bald", "spikes", "long"))
     if hair == "long":
         for s in (-1, 1):
-            cv.px[_mask([p(s * 9, -8), p(s * 13, -4), p(s * 14, 12), p(s * 11.5, 5)])] = 1
-        cv.px[head & (ly < -8.5)] = 1
-    _face(cv, f, p, gap=5, eye_y=-6.5, brow=2.5, mouth_y=1.5, half=6, w=3, h=2, gape=5.5,
-          brow_half=2.5)  # fmt: skip
+            cv.px[_mask([p(s * 8, -9), p(s * 12, -6), p(s * 14, 10), p(s * 10, 4)])] = 1
+    if hair == "spikes":
+        for x in range(-6, 7, 3):
+            cv.line([p(x, -8), p(x * 1.4, -12)])
+    head = _mask(_blob(p, 11.5, 9.5, taper=0.3, sq=2.4))
+    cv.shape(head)
+    _, ly = _local(cv, p)
+    if hair in ("fringe", "long"):
+        cv.px[head & (ly < -8)] = 1
     for s in (-1, 1):
+        x, y = map(round, p(s * 4.5 + f.turn_x, -5.5))
+        if _side(f, s)[0] < 0.25 or f.curve > 0.3:
+            cv.line([(x - 1, y), (x, y - 1), (x + 1, y)])
+        else:
+            cv.line([(x - 1, y), (x + 1, y)])
         cv.box(
-            *map(round, p(s * 2 + f.turn_x * 1.5, -2.5)),
-            *map(round, p(s * 2 + f.turn_x * 1.5, -2.5)),
+            *map(round, p(s * 1.6 + f.turn_x - 0.5, -2.5)),
+            *map(round, p(s * 1.6 + f.turn_x + 0.5, -2)),
             1,
         )
-    cv.arc(*p(0, 8), 4.5, 1.8, 15, 165)
-    if r.chance("apple"):
-        cv.set(*map(round, p(0, 13)))
+    _mouth(cv, *p(f.slide, 1), f, half=7, gape=4.5)
+    if f.open > 0.45:
+        mx, my = map(round, p(f.slide, 1))
+        cv.line([(mx - 3, my), (mx + 3, my)], 0)
+    cv.arc(*p(0, 3), 9.5, 3.5, 20, 160)
+    under = head & (ly > 3.5 + 3.5 * np.sqrt(np.clip(1 - (_local(cv, p)[0] / 9.5) ** 2, 0, 1)))
+    cv.shade(under & (cv.px == 0), r.pick("under", (0.25, 0.25, 0.0)))
+    if f.open > 0.3 and r.chance("ha", 0.7):
+        for s in (-1, 1):
+            x, y = map(round, p(s * 13, -9 - bob))
+            cv.line([(x, y), (x + s * 2, y - 2)])
+            cv.line([(x + s, y + 3), (x + s * 3, y + 2)])
 
 
 @character("head_bowed_from_above")
@@ -833,9 +846,21 @@ def _upside_down(cv, f, r):
 def _lying(cv, f, r):
     k = r.side("way")
     layer = Pen(32)
-    p = _frame(15.5 + 2.5 * k, 12, f.tilt * 0.3 + r.real("loll", -0.15, 0.15))
-    head = _person(layer, f, r, p, rx=9.5, ry=10.5)
-    pillow = _mask(_blob(_frame(15.5, 25.5), 15, 6, sq=4))
+    p = _frame(15.5 + 2.5 * k, 13, f.tilt * 0.3 + r.real("loll", -0.15, 0.15))
+    head = _mask(_blob(p, 11, 12, taper=r.real("taper", -0.15, 0.05)))
+    hair = r.pick("hair", ("cap", "bald", "side", "tuft"))
+    layer.shape(head)
+    lx, ly = _local(layer, p)
+    if hair == "cap":
+        layer.px[head & (ly < -8.5)] = 1
+    if hair == "side":
+        layer.px[head & (ly < -8.5 + 0.3 * lx * r.side("part"))] = 1
+    if hair == "tuft":
+        layer.line([p(-1, -12), p(-2, -15)])
+        layer.line([p(1, -12), p(2, -15)])
+    _face(layer, f, p, gap=5, eye_y=-2.5, brow=4, mouth_y=6, half=5.5, w=3, h=3, gape=3.5,
+          brow_half=2.5, turn=1)  # fmt: skip
+    pillow = _mask(_blob(_frame(15.5, 27), 15, 5, sq=4))
     cv.shape(pillow)
     cv.px[np.rot90(head | (layer.px > 0), k)] = 0
     cv.px[np.rot90(layer.px, k) > 0] = 1

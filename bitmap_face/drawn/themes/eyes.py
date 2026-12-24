@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from bitmap_face.drawn.kit import prop
+from bitmap_face.wide.space import _boundary
 
 SIZE = 32
 BOTH = ("eyes", "brows")
@@ -292,7 +293,7 @@ def _wide_narrow(cv, f, r):
     for e in eyes:
         if e.s == side:
             _eye(cv, e, big, r.pick("shape", (ROUND, WIDE_ROUND)), _pupil(big, 1), gx, gy)
-            _brow(cv, f, e, (7 if big else 6), peak=1.5, lift=max(e.lift, 0.5), slant=-0.3)
+            _brow(cv, f, e, (6 if big else 5), thick=1, peak=1, lift=max(e.lift, 0.5), slant=0)
         else:
             _eye(cv, e, big, slit, _a("##"), gx, 0, both=True)
             _brow(cv, f, e, 4, peak=0, lift=0, slant=0.6 if pinch else 0.0, thick=1)
@@ -304,13 +305,10 @@ def _pinprick(cv, f, r):
     shape = r.pick("shape", (ROUND, OVAL, WIDE_ROUND))
     gx, gy = _gaze(f, 1.5 if big else 1, 1)
     jit = round(r.wave(0.6)) if r.chance("tremble", 0.5) else 0
-    lines = r.chance("lines", 0.4)
     for e in eyes:
-        opened = _eye(cv, e, big, shape, DOT, gx + jit, gy)
+        _eye(cv, e, big, shape, DOT, gx + jit, gy)
         top = shape[big].shape[0] // 2
         _brow(cv, f, e, top + 3, half=2.5, thick=1, peak=1, lift=max(e.lift, 0.4))
-        if lines and opened and big:
-            _put(cv, e, _a("#\n #"), out=5, dy=-3)
 
 
 @prop("crossed_eyes", replaces=("eyes",))
@@ -432,7 +430,9 @@ def _pained(cv, f, r):
             )
         else:
             _put(cv, e, grip[big], dy=1)
-        _brow(cv, f, e, 4, slant=min(e.slant, 0) - 1.0, lift=min(e.lift, 0), thick=1 + thick)
+        _brow(
+            cv, f, e, 5 + thick, slant=min(e.slant, 0) - 0.8, lift=min(e.lift, 0), thick=1 + thick
+        )
         if tear == e.s:
             _put(cv, e, _a(" # \n#.#\n # "), out=3 + big, dy=4)
     if crease and not thick:
@@ -443,12 +443,18 @@ def _pained(cv, f, r):
         )
 
 
+VEES = (
+    (_a("#   \n ## \n   #\n ## \n#   "), _a("##    \n  ##  \n    ##\n  ##  \n##    ")),
+    (_a("##  \n  ##\n####\n  ##\n##  "), _a("##     \n  ##   \n#######\n  ##   \n##     ")),
+    (_a("##  \n  ##\n##  "), _a("###   \n  ####\n  ####\n###   ")),
+)
+
+
 @prop("wince_tight_lines", replaces=BOTH)
 def _wince(cv, f, r):
     eyes, big = _pair(f)
     one = r.side() if r.chance("one", 0.35) else 0
-    vee = (_a("#   \n ## \n   #\n ## \n#   "), _a("##    \n  ##  \n    ##\n  ##  \n##    "))
-    ticks = r.whole("ticks", 1, 2)
+    vee = r.pick("squeeze", VEES)
     for e in eyes:
         peek = e.open > 0.85 or (e.s == one and e.open > 0.3)
         if peek:
@@ -462,8 +468,6 @@ def _wince(cv, f, r):
             )
         else:
             _put(cv, e, vee[big])
-            for k in range(ticks):
-                _put(cv, e, _a("##"), out=5 + big, dy=-2 + 4 * k if ticks == 2 else 0)
         _brow(cv, f, e, 5, slant=max(e.slant, 0) + 0.7, lift=min(e.lift, 0.0), thick=1 + big)
 
 
@@ -474,7 +478,7 @@ DARK = {
     "oval": (_a(" ## \n####\n####\n####\n ## "), _a(" ### \n#####\n#####\n#####\n#####\n ### ")),
     "shine": (_a(" ## \n#.##\n####\n ## "), _a(" ### \n#..##\n#.###\n#####\n#####\n ### ")),
 }
-LASH = (_a("#  \n# #\n ##"), _a("#   \n#  #\n# ##\n ## "))
+LASH = (_a("#  \n ##"), _a("#   \n#   \n ###"))
 
 
 @prop("single_lash_curl", replaces=("eyes",))
@@ -482,26 +486,23 @@ def _lash(cv, f, r):
     eyes, big = _pair(f)
     art = DARK[r.pick("eye", list(DARK))][big]
     only = r.side() if r.chance("one", 0.3) else 0
-    lower = r.chance("lower", 0.3)
     gx, gy = _gaze(f, 1, 1)
     for e in eyes:
         a = _lidded(art, e.open)
-        h, w = art.shape
+        w = art.shape[1]
         if a is None:
             _shut(cv, e, big, "down", dy=1)
         else:
             _put(cv, e, a, dx=gx, dy=gy)
         if only in (0, e.s):
-            lift = -(h // 2) if a is not None and e.open >= WIDE else -1
+            lift = -1 if a is not None and e.open >= WIDE else 0
             _put(
                 cv,
                 e,
                 LASH[big],
                 out=w // 2 + 2 + (a is None) + abs(gx),
-                dy=lift + gy * (a is not None),
+                dy=lift - big + gy * (a is not None),
             )
-        if lower and a is not None:
-            _dot(cv, e.x + e.s * (w / 2 + 1) + gx, e.y + h // 2 + gy)
 
 
 MOON = (_a("#####\n#####\n ### "), _a("########\n########\n ###### \n  ####  "))
@@ -552,7 +553,7 @@ def _sparkle(cv, f, r):
         else:
             _put(cv, e, a, dx=gx, dy=gy)
         _brow(cv, f, e, 7 if big else 5, thick=1, half=2.5, peak=1.2, lift=max(e.lift, 0.3))
-    x, y = f.at(15.5 + side * r.whole("far", 10, 12), r.whole("high", 5, 8))
+    x, y = f.at(15.5 + side * r.whole("far", 9, 10), r.whole("low", 21, 22))
     cv.art(
         x,
         y,
@@ -564,14 +565,14 @@ def _sparkle(cv, f, r):
 
 # -- tears welling at the lower lid ----------------------------------------------------
 
-DROP = (_a("#"), _a(" # \n###"), _a(" # \n#.#\n # "), _a(" # \n#.#\n#.#\n # "))
+DROP = (_a(" # \n#.#\n # "), _a(" # \n#.#\n#.#\n # "))
 
 
 def _tear(cv, e: Eye, low: int, t: float, big: bool) -> None:
     """One tear's life in a beat: it gathers on the lid, swells, lets go and falls."""
     stage = int(t * 4)
     fall = (0, 0, 1, 3)[stage]
-    drop = DROP[min(stage + big, 3)]
+    drop = DROP[min(stage, 1)]
     _put(cv, e, drop, out=1 + big, dy=low - e.y + drop.shape[0] // 2 + fall)
 
 
@@ -600,7 +601,7 @@ def _deadpan(cv, f, r):
     eyes, big = _pair(f)
     gx, _ = _gaze(f, 1.5 if big else 1, 0)
     heavy, under, soft = r.chance("heavy", 0.4), r.chance("under", 0.4), r.chance("soft", 0.5)
-    hw, pw = (3.5, 1.5) if big else (2.5, 0.5)
+    hw, pw = (3.5, 1.5) if big else (2.0, 0.5)
     for e in eyes:
         top = e.y - 1
         cv.box(e.x - hw, top - heavy, e.x + hw, top, fill=1)
@@ -630,7 +631,8 @@ FURY = (
 def _furious(cv, f, r):
     eyes, big = _pair(f)
     gx, _ = _gaze(f, 1, 0)
-    thick, vein = r.chance("thick", 0.5), r.chance("vein", 0.35)
+    thick = r.chance("thick", 0.5)
+    bead = r.pick("bead", (DOT, BLOCK))
     for e in eyes:
         a = FURY[0 if e.open < 0.15 else 1 if e.open < WIDE else 2][big]
         if thick:  # a heavier brow: the same slab again, one row higher
@@ -639,14 +641,14 @@ def _furious(cv, f, r):
         _put(
             cv,
             e,
-            BLOCK,
+            bead,
             dx=gx - e.s * (1 if big else 0),
             dy=1 - round(max(e.lift, 0)),
             within=white,
         )
-    if vein:
-        x, y = f.at(15.5 + r.side() * 9, 6)
-        cv.art(x, y, "# #\n   \n# #" if r.beat < 0.5 else " # \n# #\n # ", anchor="centre")
+    if r.chance("furrow", 0.4):  # the skin bunched up over the nose
+        x, y = f.at(15.5, 9)
+        cv.art(x, y, "#.#\n#.#", anchor="centre")
 
 
 @prop("worried_peaked_brows", replaces=BOTH)
@@ -654,19 +656,16 @@ def _worried(cv, f, r):
     eyes, big = _pair(f)
     gx, gy = _gaze(f, 1, 1)
     kind = r.pick("eye", ("dot", "oval", "ring"))
-    thick, steep = r.whole("brow", 1, 2), r.real("steep", 1.0, 1.6)
+    thick = r.whole("brow", 1, 2) if kind == "dot" else 1
+    steep = r.real("steep", 0.8, 1.4)
     for e in eyes:
         if kind == "ring":
             _eye(cv, e, big, ROUND, _pupil(big, 1), gx, gy)
         else:
             a = _lidded(DARK[kind][big], e.open)
             _shut(cv, e, big, "flat") if a is None else _put(cv, e, a, dx=gx, dy=gy)
-        top = (6 if big else 5) + (kind == "ring")
+        top = (6 if big else 5) + (kind != "dot")
         _brow(cv, f, e, top, thick=thick, slant=min(e.slant, 0) - steep, peak=-0.6)
-    if r.chance("crease", 0.5):
-        x, y = f.at(15.5, 6)
-        cv.line([(x, y), (x, y + 1)])
-        cv.line([(x + 1, y), (x + 1, y + 1)])
 
 
 @prop("up_under_brows", replaces=BOTH)
@@ -696,7 +695,7 @@ def _wink(cv, f, r):
     side = r.side()
     kind = r.pick("other", ("ring", "oval", "shine"))
     gx, gy = _gaze(f, 1, 1)
-    star = r.chance("star", 0.4)
+    cheek = r.chance("cheek", 0.7)
     for e in eyes:
         if e.s != side:
             if kind == "ring":
@@ -712,17 +711,12 @@ def _wink(cv, f, r):
             e,
             _a(("#  \n ##\n#  ", "##   \n  ###\n##   ")[big]) if tight else _a(SHUT["up"][big]),
         )
-        w = 4 if big else 3  # the cheek comes up under a real wink
-        cv.line(
-            [
-                (e.x + e.s * (w - 3), e.y + 4),
-                (e.x + e.s * (w - 1), e.y + 3),
-                (e.x + e.s * w, e.y + 2),
-            ]
-        )
-        _brow(cv, f, e, 4, thick=1, slant=0.5, lift=min(e.lift, 0.0))
-        if star and r.beat < 0.6:
-            cv.art(e.x + e.s * (5 + big), e.y - 4, " # \n# #\n # ", anchor="centre")
+        if cheek:  # it comes up under a real wink
+            _put(cv, e, _a((" ### \n#   #", "  ###  \n##   ##")[big]), dy=5 if big else 4)
+        _brow(cv, f, e, 5 if big else 4, thick=1, slant=0.3, lift=min(e.lift, 0.0))
+
+
+QUIVER = (_a("##  #\n  ## "), _a("##  ## \n  ##  #"))
 
 
 @prop("twitching_eye", replaces=BOTH)
@@ -740,7 +734,8 @@ def _twitch(cv, f, r):
             continue
         low = Eye(e.s, e.x, e.y - hop, min(e.open, 0.45 if hop else 0.7), e.lift, e.slant)
         _eye(cv, low, big, slab, BLOCK, gx, 0)
-        _put(cv, e, _a("#\n \n#") if hop else _a("##\n  \n##"), out=5 + big, dy=0)
+        if e.open >= 0.15:  # the skin under it jumps along
+            _put(cv, e, QUIVER[big][:, :: -1 if hop else 1], dy=5 if big else 4)
         _brow(cv, f, e, 5 if big else 4, slant=0.6, lift=0, peak=0, thick=1)
 
 
@@ -775,31 +770,39 @@ def _dazed(cv, f, r):
 
 # -- tone, glass, toys and slits -------------------------------------------------------
 
-PALE = (_a(" ... \n.....\n ... "), _a(" ...... \n........\n........\n ...... "))
+
+def _shade_of(cv, f, eyes, kind: str, side: int, big: bool) -> np.ndarray:
+    """The part of the head that lies in shadow."""
+    xs, ys = cv._xs, cv._ys
+    low = max(e.y for e in eyes) + (5 if big else 4)
+    if kind == "hood":  # light from below: a shadow from the crown down, rounded on the cheeks
+        return f.head & (ys < low - 3 * ((xs - f.cx) / f.rx) ** 2)
+    if kind == "slant":
+        return f.head & (ys < low + side * (xs - f.cx) * 0.5)
+    return f.head & ((xs - f.cx) * side > 0)
 
 
 @prop("shadowed_dither_eyes", replaces=BOTH)
 def _shadowed(cv, f, r):
     eyes, big = _pair(f)
     gx, gy = _gaze(f, 2 if big else 1, 1)
-    kind, tone = r.pick("kind", ("band", "band", "dark")), r.pick("tone", (0.5, 0.5, 0.75))
-    reach = 3.5 if big else 2.5
-    if kind == "band":
-        ys = [e.y for e in eyes]
-        cv.shade(
-            f.head & (cv.px == 0) & (cv._ys >= min(ys) - reach) & (cv._ys <= max(ys) + reach), tone
-        )
+    kind, tone = r.pick("kind", ("hood", "slant", "half")), r.pick("tone", (0.25, 0.5, 0.5))
+    dark = _shade_of(cv, f, eyes, kind, r.side(), big)
+    rim = _boundary(f.head)
+    ink = np.pad((cv.px == 1) & ~rim, 1)
+    near = ink[1:-1, 1:-1] | ink[:-2, 1:-1] | ink[2:, 1:-1] | ink[1:-1, :-2] | ink[1:-1, 2:]
+    cv.shade(dark & ~near & ~rim, tone)
+    shape = r.pick("shape", (ROUND, WIDE_ROUND))
     for e in eyes:
-        if kind != "band":
-            cv.px[cv.ellipse_mask(e.x, e.y, reach + 1.3, reach) & f.head] = 1
-        a = _lidded(PALE[big], e.open, floor=1)
-        if a is None:
-            _put(cv, e, np.where(_a(SHUT["flat"][big]) == 1, 0, -1).astype(np.int8), dy=0)
-            continue
-        white = _put(cv, e, np.where(a == 1, 0, a))
-        _put(cv, e, BLOCK if big else DOT, dx=gx, dy=gy if big else 0, within=white)
-    if kind != "band":
-        _brows(cv, f, eyes, int(reach) + 4, thick=1)
+        a = _lidded(shape[big], e.open)
+        seen = _a(SHUT["flat"][big]) if a is None else a
+        solid = np.pad(np.where(seen >= 0, 0, -1).astype(np.int8), 1, constant_values=-1)
+        grown = solid.copy()
+        for axis in (0, 1):
+            for d in (-1, 1):
+                grown = np.maximum(grown, np.roll(solid, d, axis))
+        _put(cv, e, grown, dy=1 if a is None else 0)  # a rim of light, so the tone never touches
+        _eye(cv, e, big, shape, _pupil(big, 1), gx, gy)
 
 
 @prop("glassy_stare", replaces=BOTH)

@@ -755,30 +755,27 @@ def _thermometer(cv, f, r):
             cv.set(round(b[0]), round(b[1]) + dy, 0)
 
 
-FROTH = (
-    " ## ### \n#..#...#\n#......#\n #..##.#\n  ##  # ",
-    "  ##  \n##..##\n#....#\n#..#.#\n ## # ",
-    " ### ## ##\n#...#..#..#\n#.........#\n #..##..## \n  ##  ##   ",
-)
+BUBBLES = (" # \n#.#\n # ", " ## \n#..#\n#..#\n ## ")
 
 
 @prop("foamy_toothbrush", replaces=("mouth", "extras"), wants={"head_w": (0.0, 0.6)})
 def _foamy_toothbrush(cv, f, r):
     s = r.side()
     p = Lips(f, wide=1.1, least=5.5, dy=-1, bend=2)
-    down = 2 + 3 * f.open
-    m = p.gap(cv, 1.5, min(down, p.room), 0.5)
+    down = min(2 + 3 * f.open, p.room)
+    m = p.gap(cv, 1.5, down, 0.5)
     cv.fill(m)
     if f.open > 0.15 or r.chance("grin"):
         t = np.clip((cv._xs - p.x) / p.hw, -1, 1)
         cv.fill(m & ~rim(m) & (cv._ys <= p.at(t) + 0.6), 0)
-    # froth under the lip, then the brush in front of both
-    x, y = p.spot(-0.3 * s, max(down + 0.5, 5))
-    froth = r.pick("froth", FROTH)
-    cv.art(x, y + 1, froth, flip=s < 0, anchor="centre")
-    if r.chance("drip", 0.6):
-        u, v = round(x), round(y) + 3
-        cv.line([(u, v), (u, v + round(2.4 * r.beat))])
+    # a few bubbles of foam at the far corner, one of them floating off
+    n, rise = r.whole("bubbles", 2, 3), round(2 * r.beat)
+    spots = ((-0.95, 0.5, 1), (-0.35, down + 2.5, 0), (-1.45, 3 - rise, 0))
+    for (t, dy, kind), flip in zip(spots[:n], (False, True, False)):
+        x, y = p.spot(t * s, dy)
+        cv.art(
+            x, y, BUBBLES[kind if not flip else r.whole("small", 0, 1)], clear=1, anchor="centre"
+        )
     u, v = round(p.x - 2 * s + r.wave(1.5)), round(p.at(0) + 1)
     end, fall = u + s * r.whole("long", 13, 16), r.pick("slant", (-2, 0, 2))
     thick = r.pick("handle", (1, 2, 2))
@@ -848,56 +845,63 @@ def _toast_in_mouth(cv, f, r):
         cv.set(round(x + s * (7 + i)), round(y + 4 + (6 * r.beat + 3 * i) % 7))
 
 
+COIL = " ##### \n#.....#\n#.###.#\n#.#.#.#\n#...#.#\n ###..#"
+
+
 @prop(
-    "party_blower", replaces=("mouth", "extras"), wants={"head_w": (0.0, 0.3), "at_x": (-1, -0.5)}
+    "party_blower", replaces=("mouth", "extras"), wants={"head_w": (0.0, 0.3), "at_x": (-1, -0.75)}
 )
 def _party_blower(cv, f, r):
-    s = 1
+    """A striped paper horn that rolls out as it is blown, and when the face talks."""
     p = Lips(f, wide=0.6, least=3, dx=2, bend=2)
-    p.line(cv)
-    x, y = p.spot(0.3 * s)
-    if f.open > 0.15:
-        cv.disc(x - s, y, 1 + 1.6 * f.open)
-    blow = 0.5 - 0.5 * math.cos(2 * math.pi * r.beat)
-    room = (30 - x if s > 0 else x - 1) - 5
-    n = min(room + 2, 7 + r.real("long", 5, 10) * (0.3 + 0.7 * blow))
-    end = (x + s * n, y)
-    rod(cv, (x, y), end, 3.2, fill=int(r.chance("dark", 0.4)))
-    # the end is still curled up, less and less
-    k = 2.8 - 0.8 * blow
-    cx, cy = end[0] + s * k, end[1] - k + 1
-    cv.oval(cx, cy, k + 1.2, k + 1.2, fill=0, edge=None)
-    cv.oval(cx, cy, k, k)
-    cv.set(round(cx), round(cy))
-    cv.line([(end[0] - s * 2, end[1] + 1), (cx, end[1] + 1)])  # the paper runs into the roll
+    p.line(cv, -1, 0.2)
+    x, y = (round(v) for v in p.spot(0.3))
+    cv.disc(x - 1, y, 1 + 1.4 * f.open)  # lips round the mouthpiece
+    blow = max(0.5 - 0.5 * math.cos(2 * math.pi * r.beat), min(1.0, 1.6 * f.open))
+    room = 25 - x
+    n = round(min(room, 3 + r.real("long", 0.6, 1.0) * room * blow))
+    end = x + 2 + n
+    # it flares from the mouthpiece to the roll
+    horn = [(x + 2, y - 1), (end, y - 2), (end, y + 2), (x + 2, y + 1)]
+    cv.poly([(x + 1, y - 3), (end + 1, y - 4), (end + 1, y + 4), (x + 1, y + 3)], edge=None)
+    cv.poly(horn)
+    stripe, kind = r.pick("stripe", (2, 3)), r.pick("paper", ("bars", "bars", "dots"))
+    inside = (cv._xs > x + 2) & (cv._xs < end) & (np.abs(cv._ys - y) <= 1)
+    if kind == "dots":
+        cv.shade(inside & (np.abs(cv._ys - y) < 1 + (cv._xs > x + n / 2)), 0.5)
+    else:
+        cv.px[inside & ((cv._xs - end) % stripe == 0)] = 1
+    cv.box(x, y - 1, x + 2, y + 1, fill=1)
+    # what is not blown out yet stays rolled up at the end
+    cv.art(end - 1, y - 4 + (blow > 0.8), COIL, clear=1)
 
 
 @prop("mouth_on_the_cheek", replaces=MOUTH, wants={"head_w": (0.1, 0.9)})
 def _mouth_on_the_cheek(cv, f, r):
-    """In profile: it breaks the head's outline at one side."""
+    """In profile: two lips swell out of the head's outline at one side."""
     s = r.side()
-    y = f.at(15.5, 22)[1] + 0.5
-    edge = np.nonzero(f.head[min(31, int(y))])[0]
-    x = edge.max() if s > 0 else edge.min()
-    part = 4.5 * f.open if f.open > 0.15 else 0.0
-    n = r.whole("deep", 5, 9)
-    smile = -2.4 * f.curve
-    back = [(x - s * n * i / 8, y + smile * (i / 8) ** 1.5) for i in range(9)]
-    y, part = round(y), round(part)
-    lips = r.pick("lips", ("### \n...#\n...#\n####", "## \n..#\n###", "### \n.###\n.###\n### "))
-    h, w = lips.count("\n"), lips.index("\n")
-    left = x if s > 0 else x - w + 1
-    # two lips standing out from the cheek, the lower one the upper one upside down
-    cv.box(x, y - h, x + s * w, y + part + h, edge=None)
-    cv.art(left, y - h, lips, flip=s < 0)
-    cv.art(left, y + part, "\n".join(lips.split("\n")[::-1]), flip=s < 0)
-    if part:
-        low = [(u, w + part * (1 - i / 8)) for i, (u, w) in enumerate(back)]
-        cv.poly(back + low[::-1], fill=1)
-        if r.chance("teeth"):
-            cv.box(x - s * (n * 0.6), y + 1, x - s, y + 1, edge=None)
-    else:
-        cv.line(back)
+    y = f.at(15.5, 22)[1]
+    row = np.nonzero(f.head[min(31, y)])[0]
+    x = int(row.max() if s > 0 else row.min())
+    part = round(4.5 * f.open) if f.open > 0.15 else 0
+    up, low = part // 2, part - part // 2
+    big, small = r.pick("lips", ((2.2, 2.2), (2.6, 1.8), (1.8, 2.6)))
+    top = cv.ellipse_mask(x + s * 0.5, y - 2 - up, big, 2.2)
+    bottom = cv.ellipse_mask(x + s * 0.5 - s * r.whole("chin in", 0, 1), y + 2 + low, small, 2.2)
+    lips = top | bottom
+    near = grow(lips, 1)
+    cv.px[near & ~f.head | lips] = 0
+    cv.px[rim(f.head | lips) & near] = 1
+    # the mouth itself runs back into the face from between them
+    n, smile = r.whole("deep", 5, 9) * min(1.0, f.sx + 0.2), -2.4 * f.curve
+    back = [(x - s * n * i / 8, y - up + smile * (i / 8) ** 1.5) for i in range(9)]
+    if not part:
+        cv.line([(x + s, y), *back])
+        return
+    under = [(u, v + part * (1 - i / 8)) for i, (u, v) in enumerate(back)]
+    cv.poly(back + under[::-1], fill=1)
+    if r.chance("teeth") and part > 2:
+        cv.box(x - s * n * 0.6, y - up + 1, x - s, y - up + 1, edge=None)
 
 
 @prop("noodle_slurp", replaces=("mouth", "extras"), wants={"at_y": (-1, -0.4), "head_h": (0, 0.6)})
@@ -930,14 +934,21 @@ def _noodle_slurp(cv, f, r):
 @prop("taped_mouth", replaces=MOUTH)
 def _taped_mouth(cv, f, r):
     p = Lips(f, wide=1.25, least=6.5, bend=2)
+    talking = f.open > 0.15
     if r.chance("cross", 0.4):
-        w, h = p.hw * 0.75, 3.4 + f.open
-        c = p.at(0)
+        # the mouth works away behind the tape
+        q = Lips(f, wide=0.8, least=4, bend=2)
+        if talking:
+            cv.fill(q.gap(cv, 1 + f.open, min(1 + 4 * f.open, q.room)))
+        else:
+            q.line(cv)
+        w, h = p.hw * 0.75, 3.4 + 1.5 * f.open
+        c = p.at(0) + 1.5 * f.open
         for a in (-1, 1):
             rod(cv, (p.x - w, c - a * h + a * f.curve), (p.x + w, c + a * h - a * f.curve), 2.6)
         return
-    puff = 2.5 * f.open  # it strains when it tries to talk
-    m = p.band(cv, 2, 2) | p.gap(cv, 2 + puff, 2 + puff, 0.8)
+    puff = 4.5 * f.open if talking else 0.0  # it strains when it tries to talk
+    m = p.band(cv, 2, 2) | p.gap(cv, 2 + 0.6 * puff, 2 + puff, 0.8) & (cv._ys < f.cy + f.ry - 1)
     cv.px[grow(m)] = 0
     cv.shape(m)
     for s in (-1, 1):  # torn ends
@@ -947,8 +958,12 @@ def _taped_mouth(cv, f, r):
             cv.set(x, round(y) + dy, 0)
             cv.set(x - s, round(y) + dy)
     kind = r.pick("on it", ("tone", "lips", "creases"))
-    if kind == "tone":
-        cv.shade(m & ~rim(m), 0.25)
+    inside = m & ~rim(m)
+    if talking:  # the mouth shows through, as a shadow
+        q = Lips(f, wide=0.7, least=3.5, bend=2)
+        cv.shade(q.gap(cv, 0.5 * puff, puff - 0.5) & inside, 0.5)
+    elif kind == "tone":
+        cv.shade(inside, 0.25)
     elif kind == "lips":  # a mouth inked on the tape
         p.line(cv, -0.55, 0.55)
     else:

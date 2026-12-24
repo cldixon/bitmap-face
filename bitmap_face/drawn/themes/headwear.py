@@ -225,16 +225,18 @@ def _bowler(cv, f, r):
 @prop("fez", replaces=("hat",), wants=WORN)
 def _fez(cv, f, r):
     h = hat(f, r, 3.0, low=0.0)
-    w = h.w * r.real("snug", 0.8, 0.95)
-    tall, s = r.whole("tall", 7, 9), r.side("tassel")
-    kind = r.pick("cloth", ("solid", "solid", "light", "plain"))
-    cloth(h, h.lathe((-tall, w * 0.78), (0, w)), kind)
-    ink = 0 if kind == "solid" else 1
-    x, sway = s * w * 0.5, r.wave(1.2)
-    h.line([(0, -tall - 2), (0, -tall)])
-    h.line([(0, -tall + 1), (x, -tall + 2), (x + sway / 2, -tall + 4)], ink)
-    tassel = "##\n##\n##" if r.chance("thin") else "###\n###\n# #"
-    h.art(x + sway, -tall + 5, tassel.replace("#", "#" if ink else "."))
+    w = max(h.w * r.real("snug", 0.6, 0.75), 5.0)
+    tall, s = r.whole("tall", 6, 8), r.side("tassel")
+    top = w * r.real("taper", 0.7, 0.85)
+    kind = r.pick("cloth", ("solid", "solid", "solid", "tone", "plain"))
+    cloth(h, h.lathe((-tall, top), (0, w)), kind)
+    if kind != "solid":
+        h.px[h.lathe((-2, w), (-1, w))] = 1
+    # the cord leaves the button on top and hangs clear of the side, black on paper
+    x, drop = s * (w + 2.5), r.whole("drop", 2, 4)
+    sway = round(r.wave(1.0))
+    h.line([(0, -tall - 1), (s * top, -tall - 1), (x, -tall + 1), (x + sway, -tall + drop)])
+    h.art(x + sway, -tall + drop + 2, "###\n###\n###\n# #", clear=1)
     h.put(cv, crop=False)
 
 
@@ -518,19 +520,20 @@ def _bucket(cv, f, r):
 def _towel(cv, f, r):
     h = hat(f, r, 5.0, low=0.05)
     w, s = h.w, r.side()
-    kind = r.pick("cloth", ("plain", "plain", "light", "hoops"))
-    knot = r.pick("knot", ("bun", "front", "none"))
-    if knot == "bun":
-        cloth(h, h.ellipse_mask(s * 2, -7.5, w * 0.6, 3.6), kind)
-        h.line([(s * 2 - 3, -7), (s * 2, -9), (s * 2 + 3, -10)])
-    tall = 6 if knot == "bun" else 8
-    cloth(h, h.dome(w + 0.5, tall, 0, 2.6), kind)
-    h.line([(s * w * 0.5, 0), (0, -3), (-s * w * 0.4, -tall + 1)])
-    h.line([(-s * w * 0.6, 0), (-s * w * 0.15, -2)])
-    if knot == "front":
-        h.art(0, -4, " #### \n#..#.#\n#.#..#\n #### ", clear=1)
+    kind = r.pick("cloth", ("plain", "plain", "plain", "light"))
+    knot = r.pick("knot", ("twist", "twist", "tuck", "tall"))
+    tall = 9 if knot == "tall" else 7
+    if knot == "twist":  # the twisted end, flopped to one side on top
+        cloth(h, h.ellipse_mask(s * 3, -tall - 1, 4.2, 3.0), kind)
+    cloth(h, h.dome(w + 0.5, tall, 0, 2.4), kind)
+    # one wrap line, and a second only where there is room for it
+    h.line([(s * (w - 1), -1), (s * w * 0.2, -3), (-s * w * 0.55, -tall + 1.5)])
+    if knot == "tall":
+        h.line([(-s * (w - 1), -2), (-s * w * 0.2, -5), (s * w * 0.3, -tall + 1)])
+    if knot == "tuck":
+        h.art(-s * (w - 2), -2, "####\n#..#\n#.# \n##  ", flip=s < 0, clear=1)
     h.put(cv)
-    if r.chance("drips", 0.6):
+    if r.chance("drips", 0.5):
         x, y = f.at(15.5 + s * 12, 9)
         fall = (r.beat * 1.0) % 1.0
         cv.art(x - 1, y + 1 + round(9 * fall), " # \n###\n###\n # "[: 11 if fall > 0.2 else 7])
@@ -773,7 +776,7 @@ def _ice(cv, f, r):
     h.put(cv, crop=False)
     for k in range(r.whole("drips", 1, 2)):
         t = (r.beat + k / 2) % 1.0
-        x = f.cx + (s if k else -s) * (f.rx + 2.5)
+        x = min(max(f.cx + (s if k else -s) * (f.rx + 2.5), 2), 29)
         cv.art(x - 1, f.cy - 6 + 14 * t, " # \n#.#\n###" if n > 7 else " # \n###\n###")
 
 
