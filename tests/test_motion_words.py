@@ -121,6 +121,27 @@ def test_the_reader_learns_what_words_say_and_not_from_the_wrong_ones(tmp_path):
     assert Reader.load(tmp_path / "own")[1]["spread"][0] > 0.5
 
 
+def test_a_reader_of_shortened_states_can_be_given_whole_ones():
+    rng = np.random.default_rng(0)
+    basis = {
+        "center": rng.normal(size=12).astype(np.float32),
+        "scale": rng.uniform(1, 2, 12).astype(np.float32),
+        "turn": np.linalg.qr(rng.normal(size=(12, 5)))[0].astype(np.float32),
+    }
+    small = Reader(ReaderConfig(words=5, squeeze=4, width=6)).eval()
+    small.center.copy_(torch.randn(5))
+    small.scale.copy_(torch.rand(5) + 0.5)
+    states = rng.normal(size=(1, 7, 12)).astype(np.float32)
+    short = ((states - basis["center"]) / basis["scale"]) @ basis["turn"]
+    states[0, 2] = short[0, 2] = 0  # no word
+    who = torch.ones(1, 7, dtype=torch.long)
+    with torch.no_grad():
+        a = small(torch.tensor(short), torch.tensor(short), who, who)
+        whole = small.whole(basis)
+        b = whole(torch.tensor(states), torch.tensor(states), who, who)
+    assert torch.allclose(a, b, atol=1e-4)
+
+
 def test_a_written_reply_is_laid_out_after_the_question():
     def tokenize(text):
         return list(range(len(text))), [(i, i + 1) for i in range(len(text))]

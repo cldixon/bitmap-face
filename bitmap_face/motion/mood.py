@@ -88,6 +88,22 @@ class Reader(nn.Module):
         h, _ = self.rnn(torch.cat([one(now), one(soon), *cues], -1))
         return self.out(self.drop(h))
 
+    @torch.no_grad()
+    def whole(self, basis: dict) -> Reader:
+        """The same reader for whole states, if it learned from ones shortened to `basis`."""
+        center, scale, turn = (
+            torch.as_tensor(basis[k]).float() for k in ("center", "scale", "turn")
+        )
+        full = Reader(ReaderConfig(**{**asdict(self.cfg), "words": len(center)}))
+        rest = {k: v for k, v in self.state_dict().items() if k.split(".")[0] in ("rnn", "out")}
+        full.load_state_dict(rest, strict=False)
+        full.center.copy_(center)
+        full.scale.copy_(scale)
+        weight = self.squeeze.weight / self.scale
+        full.squeeze.weight.copy_(weight @ turn.T)
+        full.squeeze.bias.copy_(self.squeeze.bias - weight @ self.center)
+        return full.eval()
+
     def save(self, path, **extra) -> None:
         torch.save({"config": asdict(self.cfg), "state": self.state_dict(), **extra}, path)
 

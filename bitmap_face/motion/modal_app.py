@@ -176,7 +176,9 @@ def fit_moods(mood: str, words: str, hears: list[str], options: dict) -> dict:
 
     with np.load(f"{MOUNT}/{mood}") as z:
         tracks = {k: z[k] for k in z.files}
-    parts = sorted(Path(MOUNT).glob(f"{Path(words).stem}_states*.npy"))
+    # Several collections, "a.npz,b.npz", follow one another, each from its own row of zeros.
+    stems = [Path(w).stem for w in words.split(",")]
+    parts = [p for s in stems for p in sorted(Path(MOUNT).glob(f"{s}_states*.npy"))]
     disks = [np.load(p, mmap_mode="r") for p in parts]
     states = torch.zeros(sum(map(len, disks)), disks[0].shape[1], dtype=torch.float16).cuda()
     at = 0
