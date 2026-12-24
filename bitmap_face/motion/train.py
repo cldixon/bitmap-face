@@ -103,7 +103,13 @@ def validate(model, windows, n: int, batch: int) -> dict[str, float]:
 
 
 def train(
-    data, mcfg: MotionConfig, cfg: TrainConfig, out: Path, device="cuda", on_save=lambda: None
+    data,
+    mcfg: MotionConfig,
+    cfg: TrainConfig,
+    out: Path,
+    device="cuda",
+    on_save=lambda: None,
+    begin: Path | None = None,
 ):
     began = time.time()
     torch.manual_seed(cfg.seed)
@@ -112,6 +118,8 @@ def train(
     fit = Windows(data, False, mcfg.context, device)
     held = Windows(data, True, mcfg.context, device)
     model = MotionModel(mcfg).to(device)
+    if begin:
+        model.load_state_dict(torch.load(begin, map_location=device, weights_only=True)["state"])
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters", flush=True)
     slots = model.moving
     fwd = torch.compile(model) if device == "cuda" else model

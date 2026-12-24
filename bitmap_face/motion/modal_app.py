@@ -1,8 +1,11 @@
 """
 Train the motion model on a Modal GPU.
 
-    modal run bitmap_face/motion/modal_app.py --data coded.npz --name tiny --minutes 2
-    modal run --detach bitmap_face/motion/modal_app.py --data coded.npz --name full --minutes 60
+    modal run --detach bitmap_face/motion/modal_app.py --data coded.npz --name tiny --minutes 2
+    BITMAP_FACE_MINUTES=60 modal run --detach bitmap_face/motion/modal_app.py \\
+        --data coded.npz --name full --minutes 60 --start tiny
+
+`--start` takes the weights of an earlier run.
 
 The data goes to a private volume, never into the image. The container is killed
 MARGIN_MINUTES after the training limit whatever it is doing, there is never more
@@ -44,7 +47,7 @@ image = (
     max_containers=1,
     retries=0,
 )
-def fit(data: str, name: str, model: dict, options: dict) -> dict:
+def fit(data: str, name: str, model: dict, options: dict, start: str = "") -> dict:
     import numpy as np
     import torch
 
@@ -56,7 +59,15 @@ def fit(data: str, name: str, model: dict, options: dict) -> dict:
     with np.load(f"{MOUNT}/{data}") as z:
         arrays = {k: z[k] for k in z.files}
     out = Path(MOUNT) / "runs" / name
-    log = train(arrays, MotionConfig(**model), TrainConfig(**options), out, on_save=volume.commit)
+    begin = Path(MOUNT) / "runs" / start / "motion.pt" if start else None
+    log = train(
+        arrays,
+        MotionConfig(**model),
+        TrainConfig(**options),
+        out,
+        on_save=volume.commit,
+        begin=begin,
+    )
     volume.commit()
     return {"log": log, "seconds": time.time() - began}
 
@@ -68,14 +79,18 @@ def main(
     minutes: float = 2.0,
     model: str = "{}",
     options: str = "{}",
+    start: str = "",
 ):
     limit = float(os.environ.get("BITMAP_FACE_MINUTES", "5"))
     if minutes > limit:
         raise SystemExit(f"set BITMAP_FACE_MINUTES to at least {minutes}: it is the hard stop")
     path = Path(data)
-    with volume.batch_upload(force=True) as up:
-        up.put_file(path, path.name)
-    call = fit.remote(
-        path.name, name, json.loads(model), {"minutes": minutes, **json.loads(options)}
+    if path.exists():  # else it names a file already on the volume
+        with volume.batch_upload(force=True) as up:
+            up.put_file(path, path.name)
+    # Spawned, not awaited: with --detach the run outlives this process.
+    call = fit.spawn(
+        path.name, name, json.loads(model), {"minutes": minutes, **json.loads(options)}, start
     )
-    print(json.dumps(call["log"][-1]), f"{call['seconds']:.0f}s")
+    print(f"started {call.object_id}")
+    print(f"when done: modal volume get {volume.name} runs/{name}/motion.pt")
