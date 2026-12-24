@@ -118,6 +118,9 @@ class SeerConfig:
     dropout: float = 0.0
     deaf: float = 0.0  # dropout on the word states alone
     words: int = 128  # 0 for a predictor that is only told who is talking
+    #: Width of a separate path for the words, which adds to what a predictor without words
+    #: concludes. It starts at zero, so nothing is lost if the words have nothing to say.
+    late: int = 0
 
 
 class Seer(nn.Module):
@@ -131,9 +134,19 @@ class Seer(nn.Module):
         self.faces = Faces(plan, w)
         self.known = nn.Linear(n, w)
         self.cues = nn.Linear(2 * plan.frames + 3 * hear, w)
-        self.words = nn.ModuleList(
-            nn.Linear(cfg.words, w, bias=False) for _ in range(4 if cfg.words else 0)
-        )
+        early = 4 if cfg.words and not cfg.late else 0
+        self.words = nn.ModuleList(nn.Linear(cfg.words, w, bias=False) for _ in range(early))
+        if cfg.late:
+            self.late = nn.ModuleDict(
+                {
+                    "squeeze": nn.Linear(4 * cfg.words, cfg.late),
+                    "rnn": nn.GRU(cfg.late, 4 * cfg.late, batch_first=True),
+                    "drop": nn.Dropout(cfg.deaf),
+                    "out": nn.Linear(4 * cfg.late, w),
+                }
+            )
+            nn.init.zeros_(self.late["out"].weight)
+            nn.init.zeros_(self.late["out"].bias)
         self.deaf = nn.Dropout(cfg.deaf)
         self.place = nn.Parameter(0.02 * torch.randn(HOPS, w))
         self.blocks = nn.ModuleList(Block(w, 4, cfg.dropout) for _ in range(cfg.layers))
@@ -165,7 +178,12 @@ class Seer(nn.Module):
                 x = x + layer(self.deaf(state))
         for block in self.blocks:
             x = block(x)
-        return self.norm(x)
+        x = self.norm(x)
+        if self.cfg.late:
+            path = self.late
+            squeezed = torch.tanh(path["squeeze"](self.deaf(torch.cat(heard, -1))))
+            x = x + path["out"](path["drop"](path["rnn"](squeezed)[0]))
+        return x
 
     def odds(self, state, plan) -> torch.Tensor:
         """(..., width) and the plan to be judged -> logits (..., numbers, levels)."""
@@ -233,6 +251,14 @@ def told(plans: Plans, codes, talk, at, lo, hi, context: int, phase):
     return codes[idx].long(), talk[idx].long(), plans(mine, ahead % k), plan
 
 
+def variety(plans: Plans, level) -> float:
+    """Bits to name one of these (n, numbers) plans, knowing only how common each is."""
+    most = max(plans.cfg.levels)  # by hand, because a GPU has no integer matrix product
+    mix = sum(level[:, i] * most**i for i in range(level.shape[1]))
+    share = mix.unique(return_counts=True)[1] / len(mix)
+    return -(share * share.log2()).sum().item()
+
+
 @torch.no_grad()
 def worth(model, plans: Plans, bench: Bench, where: Stretches, batches: int, batch=64) -> dict:
     """Bits per face told the true plan, told nothing, and told another window's plan."""
@@ -254,12 +280,9 @@ def worth(model, plans: Plans, bench: Bench, where: Stretches, batches: int, bat
                 total[q] = total[q] + loss.view(-1, len(slots)).mean(0) / math.log(2) / batches
         used.append(plans.level(plan.flatten(0, 1)))
     model.train()
-    used = torch.cat(used)
-    mix = used @ (max(plans.cfg.levels) ** torch.arange(used.shape[1], device=used.device))
-    share = mix.unique(return_counts=True)[1] / len(mix)
     out = {q: v.sum().item() for q, v in total.items()}
     out["saved_by_slot"] = [round(x, 4) for x in (total["untold"] - total["told"]).tolist()]
-    out["plan_entropy_seen"] = -(share * share.log2()).sum().item()
+    out["plan_entropy_seen"] = variety(plans, torch.cat(used))
     return out
 
 
@@ -460,6 +483,10 @@ def job_foresee(
     Train each of `seers` (name -> SeerConfig) and keep its best step on a tenth of the
     training people, so held-out people choose nothing here. `people.npz` has, for each
     segment of the first copy, a number for its person.
+
+    A seer with `begin` starts from that one of the same seed and trains only what is new
+    in it; one with `hear` "other" learns from borrowed words, which shows what the extra
+    weights and the timing of words are worth without their meaning.
     """
     lab = out.parent
     bench.hear(lab / "words" / "words.npz")
@@ -524,42 +551,50 @@ def job_foresee(
     fit = Stretches(one, ~one.held & ~dev, 3 * k)
     on_dev = tiles(Stretches(one, dev, 2 * k + HEAR), k)
     on_held = tiles(Stretches(one, one.held, 2 * k + HEAR), k)
-    lender = Lender(bench, True)
+    lender, lend_fit = Lender(bench, True), Lender(bench, False)
     result, keep = {"levels": plans.level(table).float().mean(0).tolist()}, {}
     for name, options in seers.items():
         for seed in range(seeds):
             began = time.time()
             torch.manual_seed(seed)
             rng = np.random.default_rng(seed)
-            cfg = SeerConfig(**options)
+            begin, hear = options.get("begin", ""), options.get("hear", "own")
+            cfg = SeerConfig(**{q: v for q, v in options.items() if q not in ("begin", "hear")})
             seer = Seer(cfg, plans.cfg).to(bench.device)
-            opt = torch.optim.AdamW(seer.parameters(), lr=lr, weight_decay=decay)
+            learns = list(seer.parameters())
+            if begin:
+                old = torch.load(out / f"{begin}-{seed}.pt", weights_only=True)["state"]
+                seer.load_state_dict(old, strict=False)
+                learns = [p for n, p in seer.named_parameters() if n not in old]
+            lent = lend_fit if hear == "other" else None
+            opt = torch.optim.AdamW(learns, lr=lr, weight_decay=decay)
             log, best = [], float("inf")
-            for step in range(1, steps + 1):
+
+            for step in range(steps + 1):  # step 0 is looked at too: learning may not help
                 late = max(step / steps, (time.time() - began) / 60 / minutes)
-                for g in opt.param_groups:
-                    g["lr"] = lr * min(1, step / 200) * max(0.02, 1 - late)
-                at, lo, hi = fit.draw(batch, rng)
-                at = torch.maximum(at // HEAR * HEAR, -(-lo // HEAR) * HEAR)
-                x, real = given(at, lo, hi)
-                loss = bits(seer, x)[0].sum(-1)[real].mean()
-                opt.zero_grad(set_to_none=True)
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(seer.parameters(), 1.0)
-                opt.step()
+                loss = torch.zeros(())
+                if step:
+                    for g in opt.param_groups:
+                        g["lr"] = lr * min(1, step / 200) * max(0.02, 1 - late)
+                    at, lo, hi = fit.draw(batch, rng)
+                    at = torch.maximum(at // HEAR * HEAR, -(-lo // HEAR) * HEAR)
+                    x, real = given(at, lo, hi, lent, rng)
+                    loss = bits(seer, x)[0].sum(-1)[real].mean()
+                    opt.zero_grad(set_to_none=True)
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(learns, 1.0)
+                    opt.step()
                 if step % val_every == 0 or late >= 1:
-                    b, real, _ = judge(seer, on_dev)
+                    b, real, _ = judge(seer, on_dev, lent)
                     log.append([step, loss.item(), (b.sum() / real.sum()).item()])
                     if log[-1][-1] < best:
                         best = log[-1][-1]
-                        torch.save(
-                            {"config": asdict(cfg), "state": seer.state_dict(), "dev": best},
-                            out / f"{name}-{seed}.pt",
-                        )
+                        now = {"config": asdict(cfg), "state": seer.state_dict(), "dev": best}
+                        torch.save(now, out / f"{name}-{seed}.pt")
                     if late >= 1:
                         break
             seer = load_seer(out / f"{name}-{seed}.pt", plans, bench.device)
-            b, real, sure = judge(seer, on_held)
+            b, real, sure = judge(seer, on_held, lender if lent else None)
             keep[f"{name}-{seed}"] = b.cpu().numpy()
             r = {"dev": best, "held": (b.sum() / real.sum()).item(), "expects": sure}
             if cfg.words:
@@ -569,11 +604,8 @@ def job_foresee(
             r["log"], r["seconds"] = log, time.time() - began
             print(name, seed, json.dumps(r), flush=True)
             result[f"{name}-{seed}"] = r
-    # What a plan costs if one knows only how common each is, number by number given the last.
     level = plans.level(table[:: k // HEAR])
-    mix = level @ (max(plans.cfg.levels) ** torch.arange(level.shape[1], device=level.device))
-    share = mix.unique(return_counts=True)[1] / len(mix)
-    result["entropy_of_a_plan"] = -(share * share.log2()).sum().item()
+    result["entropy_of_a_plan"] = variety(plans, level)
     ahead = heard.cues(on_held[0][:, None] + hop, on_held[2][:, None])[:, :-1, k:].float().mean(-1)
     np.savez(
         out / "bits.npz",

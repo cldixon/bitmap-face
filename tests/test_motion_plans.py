@@ -114,12 +114,18 @@ def test_the_three_jobs_run_one_after_another(tmp_path):
         bench, tmp_path, tmp_path / "p", "lab/start", small, steps=3, batch=4, val_batches=1
     )
     seers = {"own": {"width": 16, "layers": 1}, "none": {"width": 16, "layers": 1, "words": 0}}
+    seers["late"] = {"width": 16, "layers": 1, "late": 4, "begin": "none"}
+    seers["other"] = {**seers["late"], "hear": "other"}
     (tmp_path / "f").mkdir()
     seen = P.job_foresee(
-        bench, tmp_path, tmp_path / "f", "p", seers, seeds=1, steps=3, batch=4, val_every=2
+        bench, tmp_path, tmp_path / "f", "p", seers, seeds=2, steps=3, batch=4, val_every=2
     )
     assert "held_borrowed" in seen["own-0"] and "held_borrowed" not in seen["none-0"]
-    arms = {"own": ["own", "f/own-0.pt"], "none": ["none", "f/none-0.pt"]}
+    for name in ("late", "other"):  # every seed starts from the wordless seer of its own
+        for seed in range(2):
+            begun = seen[f"{name}-{seed}"]["log"][0][-1]
+            assert begun == pytest.approx(seen[f"none-{seed}"]["dev"])
+    arms = {"own": ["own", "f/late-0.pt"], "none": ["none", "f/none-0.pt"]}
     arms |= {"borrowed": ["borrowed", "f/own-0.pt"], "true": ["true", ""], "alone": ["alone", ""]}
     (tmp_path / "g").mkdir()
     out = P.job_perform(bench, tmp_path, tmp_path / "g", "p", arms, seconds=4, samples=1, most=3)
