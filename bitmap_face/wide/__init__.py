@@ -9,6 +9,7 @@ and turns each face into a few small tokens a language model can emit.
     sample.py    random faces, blends and swaps: the training set, endless
     motion.py    short performances (blink, nod, gasp ...) as sequences of faces
     model.py     the tokenizer: 32 x 32 bits <-> 15 codes of 256
+    tokens.py    knobs over time -> codes, for motion that never was a picture
     train.py     CPU training
     evaluate.py  faces it was not shown, motion, and what the codes mean
     review.py    a page to see and play with the result
