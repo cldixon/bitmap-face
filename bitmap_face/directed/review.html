@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Directed faces sample</title>
+<meta name="claude:search" content="A viewer for short chat replies played word by word beside a 32 by 32 black and white bitmap face that changes as the text unfolds. Watch each reply, step through its face changes, flag faces that are wrong and leave a note. Styled after early Macintosh desktops. Also a sheet of newly drawn faces to accept or reject.">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111);--ink:light-dark(#000,#f4f4f4);--soft:light-dark(#767676,#9a9a9a);--desk:light-dark(#b9b9b9,#2c2c2c);--dot:light-dark(#000,#000);--off:light-dark(#d4002a,#ff5a72)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color:var(--ink);background:var(--desk) conic-gradient(var(--dot) 25%,transparent 0 50%,var(--dot) 0 75%,transparent 0) 0 0/4px 4px;background-blend-mode:normal;font:17px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1000px;margin:auto;padding:clamp(12px,3vw,36px) max(12px,2vw)}
+section{background:var(--bg);border:2px solid var(--ink);box-shadow:4px 4px 0 #000;margin-bottom:28px}
+h1,h2,button,select{font-family:"Pixelify Sans","Chicago",system-ui,sans-serif;font-weight:500}
+h1,h2{margin:0;font-size:22px;line-height:1.2;padding:10px 14px;border-bottom:2px solid var(--ink)}
+.pad{padding:16px}
+nav{display:flex;gap:8px;overflow-x:auto;padding:10px 14px;border-bottom:2px solid var(--ink)}
+button,select{font-size:17px;min-height:44px;padding:4px 14px;background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:8px;cursor:pointer}
+nav button{flex:none}
+button[aria-pressed=true],button[aria-current=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--off);outline-offset:2px}
+#stage{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:24px;align-items:start}
+canvas{image-rendering:pixelated;background:#fff;display:block}
+#face{width:100%;aspect-ratio:1;border:2px solid var(--ink)}
+#prompt{margin:0 0 12px;color:var(--soft)}
+#text{margin:0;font-size:21px;line-height:1.45;min-height:9.5em}
+#text span{opacity:.22}#text span.on{opacity:1}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#by{color:var(--soft);font-size:14px;margin:12px 0 0}
+#beats{display:flex;gap:10px;overflow-x:auto;padding:16px;border-block:2px solid var(--ink)}
+#beats button{flex:none;width:104px;padding:6px;text-align:left;font:13px/1.3 "IBM Plex Sans",system-ui,sans-serif;border-color:transparent;border-radius:0}
+#beats button[aria-current=true]{background:var(--bg);color:var(--ink);border-color:var(--ink)}
+#beats canvas,#new canvas{width:64px;height:64px;margin-bottom:4px}
+#beats b{display:block;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bad canvas{outline:3px solid var(--off);outline-offset:1px}
+textarea{width:100%;font:16px/1.4 "IBM Plex Sans",system-ui,sans-serif;padding:10px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);margin-top:12px;resize:vertical}
+#state{color:var(--soft);font-size:14px;margin:8px 0 0;min-height:1.5em}
+#new{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 14px}
+#new button{display:flex;flex-direction:column;align-items:flex-start;width:100%;height:100%;border-color:transparent;text-align:left;padding:8px;font:14px/1.35 "IBM Plex Sans",system-ui,sans-serif}
+#new button[aria-pressed=true]{background:var(--bg);color:var(--ink)}
+#new canvas{width:128px;height:128px;margin-bottom:8px}
+#new b{display:block;font-size:16px}
+.tag{color:var(--off);font-weight:600}
+@media(max-width:640px){#stage{grid-template-columns:minmax(0,1fr);gap:14px}#face{width:min(56vw,240px);margin:auto}#text{font-size:19px}}
+</style></head><body><main>
+<section><h1>Directed faces sample</h1>
+<nav id="tabs" aria-label="Replies"></nav>
+<div class="pad" id="stage"><canvas id="face" width="32" height="32" role="img"></canvas>
+<div><p id="prompt"></p><p id="text"></p><p id="by"></p></div></div>
+<div class="pad row" style="padding-top:0"><button id="play">Play</button><button id="next">Next reply</button>
+<select id="speed" aria-label="Speed"><option value="1.6">Slow</option><option value="1" selected>Normal</option><option value=".6">Fast</option></select></div>
+<div id="beats" aria-label="Face changes"></div>
+<div class="pad"><div class="row"><button id="flag" aria-pressed="false">This face is wrong</button><button id="good" aria-pressed="false">Good as it is</button></div>
+<textarea id="note" rows="2" aria-label="Note on this reply" placeholder="What would you change about this one?"></textarea><p id="state" role="status"></p></div>
+</section>
+<section><h2>New drawings</h2><div class="pad"><p style="margin-top:0">These go beyond the 93 keyframes. Tap any you would not want in the set.</p><div id="new"></div></div></section>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>{
+const D=JSON.parse(document.getElementById('data').textContent),$=i=>document.getElementById(i);
+const paint=(c,n)=>{const x=c.getContext('2d'),h=D.faces[n];x.fillStyle='#fff';x.fillRect(0,0,32,32);x.fillStyle='#000';
+  for(let y=0;y<32;y++){const r=parseInt(h.slice(y*8,y*8+8),16);for(let i=0;i<32;i++)if(r>>>(31-i)&1)x.fillRect(i,y,1,1)}
+  c.setAttribute('aria-label',n.replace(':',' ')+(n.includes(':')?'%':''))};
+const thumb=n=>{const c=document.createElement('canvas');c.width=c.height=32;c.setAttribute('role','img');paint(c,n);return c};
+const el=(t,s)=>{const e=document.createElement(t);e.textContent=s;return e};
+const press=(b,v)=>b.setAttribute('aria-pressed',!!v);
+let cur=0,at=-1,beat=0,timer=0,words=[],beats=[],db=null;
+const R={};// reviews by id
+const rev=id=>R[id]??={off:[],good:false,note:''};
+// Offsets are written in code points; index by code point, not UTF-16 unit.
+const load=i=>{stop();cur=i;at=-1;const s=D.scores[i],chars=[...s.text];
+  beats=[{at:-1,face:s.opening},...s.beats];words=[];
+  let k=0;while(k<chars.length){let e=k;while(e<chars.length&&/\s/.test(chars[e]))e++;while(e<chars.length&&!/\s/.test(chars[e]))e++;
+    const t=chars.slice(k,e).join('');words.push({t,start:k+(t.length-t.trimStart().length)});k=e}
+  $('prompt').textContent=s.prompt;$('by').textContent='Reply written by '+s.author+', faces directed by Claude';
+  $('text').replaceChildren(...words.map(w=>el('span',w.t)));
+  $('beats').replaceChildren(...beats.map((b,j)=>{const q=document.createElement('button'),n=words.findIndex(w=>w.start>=b.at);
+    q.append(thumb(b.face),el('b',j?words.slice(n,n+4).map(w=>w.t.trim()).join(' '):'Before speaking'));
+    q.onclick=()=>{stop();show(j?n:-1)};return q}));
+  $('beats').scrollLeft=0;
+  [...$('tabs').children].forEach((b,j)=>b.setAttribute('aria-current',j===i));
+  $('tabs').children[i].scrollIntoView({block:'nearest',inline:'center'});
+  $('note').value=rev(s.id).note;show(-1);marks()};
+const show=n=>{at=n;[...$('text').children].forEach((e,i)=>e.classList.toggle('on',i<=n));
+  beat=0;if(n>=0)beats.forEach((b,j)=>{if(b.at<=words[n].start)beat=j});
+  paint($('face'),beats[beat].face);
+  [...$('beats').children].forEach((b,j)=>b.setAttribute('aria-current',j===beat));
+  const b=$('beats').children[beat],p=$('beats');p.scrollLeft=b.offsetLeft-p.offsetLeft-p.clientWidth/2+52;flags()};
+const flags=()=>press($('flag'),rev(D.scores[cur].id).off.includes(beat));
+const marks=()=>{const r=rev(D.scores[cur].id);[...$('beats').children].forEach((b,j)=>b.classList.toggle('bad',r.off.includes(j)));press($('good'),r.good);flags()};
+const stop=()=>{clearTimeout(timer);timer=0;$('play').textContent='Play'};
+const step=()=>{if(at>=words.length-1)return stop();show(at+1);
+  const w=words[at].t.trim(),ms=170+w.length*14+(/[.!?:]["”]?$/.test(w)?420:/[,;]$/.test(w)?170:0);timer=setTimeout(step,ms*$('speed').value)};
+$('play').onclick=()=>{if(timer)return stop();if(at>=words.length-1)show(-1);$('play').textContent='Pause';timer=setTimeout(step,at<0?1100*$('speed').value:0)};
+$('next').onclick=()=>{load((cur+1)%D.scores.length);$('play').click()};
+$('tabs').append(...D.scores.map((s,i)=>{const b=el('button',s.id[0].toUpperCase()+s.id.slice(1));b.onclick=()=>load(i);return b}));
+// -- saving: one document per reply, one write at a time for each
+const busy={},dirty={},loaded={};let ready=false;
+const save=async id=>{dirty[id]=true;if(!ready){$('state').textContent=db===false?'Saving is not available here. Tell Claude in the chat instead.':'Connecting…';return}
+  if(busy[id])return;busy[id]=true;$('state').textContent='Saving…';
+  try{while(dirty[id]){dirty[id]=false;await db.doc('reviews/'+id).set({...rev(id)})}$('state').textContent='Saved. Claude can read this.'}
+  catch(e){dirty[id]=true;$('state').textContent='That did not save. Change it again to retry, or tell Claude in the chat.'}
+  busy[id]=false};
+$('flag').onclick=()=>{const s=D.scores[cur],r=rev(s.id);r.off=r.off.includes(beat)?r.off.filter(x=>x!==beat):[...r.off,beat].sort((a,b)=>a-b);if(r.off.length)r.good=false;marks();save(s.id)};
+$('good').onclick=()=>{const s=D.scores[cur],r=rev(s.id);r.good=!r.good;if(r.good)r.off=[];marks();save(s.id)};
+let wait=0;$('note').oninput=()=>{const id=D.scores[cur].id;rev(id).note=$('note').value;dirty[id]=true;clearTimeout(wait);wait=setTimeout(()=>Object.keys(dirty).filter(k=>dirty[k]).forEach(save),700)};
+const drawings=()=>[...$('new').children].forEach((b,i)=>{const no=(rev('drawings').off).includes(D.drawings[i].name);press(b,no);b.classList.toggle('bad',no);b.lastChild.textContent=no?'Leave out':''});
+$('new').append(...D.drawings.map(d=>{const b=document.createElement('button');const t=el('span','');t.className='tag';
+  b.append(thumb(d.name),el('b',d.name),el('span',d.description+' '),t);
+  b.onclick=()=>{const r=rev('drawings');r.off=r.off.includes(d.name)?r.off.filter(x=>x!==d.name):[...r.off,d.name];drawings();save('drawings')};return b}));
+load(0);drawings();
+(async()=>{try{db=await window.claude?.use?.('db')||false;if(!db)return;
+  const snap=await db.collection('reviews').get();
+  snap.docs.forEach(d=>{if(!dirty[d.id]){const v=d.data();R[d.id]={off:[...(v.off||[])],good:!!v.good,note:String(v.note||'')}}});
+  ready=true;$('note').value=rev(D.scores[cur].id).note;marks();drawings();Object.keys(dirty).filter(k=>dirty[k]).forEach(save)}catch(e){db=false}})();
+}</script></body></html>

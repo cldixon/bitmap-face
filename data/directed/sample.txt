@@ -1,0 +1,59 @@
+# grief
+by: Qwen3.5-2B
+> My dog died this morning and I don't know what to do.
+{sad:75} I am so incredibly {sad:100} sorry to hear about your loss; {sad:50} I am here to listen {worried:75} if you need to share more. {adoring:50} Please take care of yourself {sad:75} while you are grieving, {misty} and know that your feelings are completely valid.
+
+# passed
+by: Qwen3.5-2B
+> I finally passed my driving test after failing three times!
+{surprised:75} {excited:100} That is absolutely incredible news, {stars} and I am so proud of you {determined:50} for taking the necessary steps {party} to get there! {happy:50} How did you feel {chin} when you got to the test?
+
+# joke
+by: Qwen3.5-2B
+> Tell me a silly joke about a computer, with an emoji.
+{happy:50} {neutral} Why don't computers ever get {bored:75} bored? {smug:50} Because they always run on {wink:100} the same old code! {laughing:100} 😂🖥️
+
+# recursion
+by: Claude
+> What is recursion? Keep it short.
+{chin} {specs} Recursion is when a function solves a problem by calling itself on a smaller piece of it. It keeps going until the piece is small enough to answer outright, and then the answers stack back up. {smug:50} To learn more, {cheeky} see recursion.
+
+# bug
+by: Claude
+> My total comes out one short every time and I can't see why.
+{worried:75} {lens} Let's look at the loop. It starts at zero, which is fine, {chin} and it stops at len(items) - 1, {skeptical:100} which is... {idea} oh. {happy:75} There it is. {specs} Python's range already leaves off its end, so taking one away skips the last item. Make it range(len(items)) {content:75} and your total will come out right.
+
+# mistake
+by: Claude
+> You told me that museum is open Mondays. I'm standing outside and it's shut.
+{yikes} Oh no. {embarrassed:100} That one's on me, I got it wrong {sad:50} and you made the trip for it. I'm sorry. {determined:50} Let's rescue the day: {thinking:100} tell me which street you're on {happy:50} and I'll help you find something nearby that is worth the walk.
+
+# cat
+by: Claude
+> Tell me a very short scary story.
+{shh} The house had been empty for years. {worried:75} So when she heard the stairs creak, {worried:100} she stopped breathing. One step. {afraid:75} Another. {afraid:100} The door swung open, and there in the dark stood {surprised:100} the cat, {bored:100} wanting dinner. {exhale} She fed him. {content:75} Then she remembered {surprised:75} she had {afraid:100} never owned a cat.
+
+# landlord
+by: Claude
+> My landlord is keeping my whole deposit over one nail hole. One!
+{surprised:50} {angry:50} The entire deposit? {angry:100} For a nail hole? {specs} In most places that counts as ordinary wear, {angry:50} not damage. {determined:100} So don't let it go. Ask for an itemised list in writing, {determined:50} send photos if you have them, and give a date to reply by. {smug:50} It's surprising how often {smug:100} a deposit turns up after that.
+
+# secret
+by: Claude
+> Help me plan a surprise party for my sister. She might read this over my shoulder.
+{excited:50} {whistle} Ah yes, the, um, quarterly budget meeting. {shh} Is she gone? {excited:75} Good. Pick a night she already thinks is busy, {chin} give one friend the job of getting her there, {shh} and keep the group chat off your phone screen. {party} Then lights, cake, everybody yells. {whistle} I mean. Budgets.
+
+# mug
+by: Claude
+> I found a coffee mug in my desk from before the holidays. There's something in it.
+{lens} {disgusted:50} Something as in liquid, {disgusted:75} or something as in {disgusted:100} fur? {yikes} Don't sniff it. {determined:50} Take it straight to a sink, tip it out, then hot water and a spoon of baking soda overnight. {thinking:100} Though honestly, {skeptical:100} if it has {afraid:75} started to look back at you, {cheeky} the mug belongs to it now.
+
+# awake
+by: Claude
+> It's 3am and my brain won't shut up about tomorrow.
+{sleepy:50} {sad:50} That's a rough hour to be awake. {neutral} Nothing about tomorrow can be fixed from bed, {content:75} so it can wait there without you. {exhale} Breathe in for four, and out for six. Again. {happy:50} Let your shoulders drop. {sleepy:50} You don't have to sleep, {sleepy:75} only rest. {zzz} The rest usually follows.
+
+# chest
+by: Claude
+> My dad says his chest feels tight and his arm is numb. He says it's nothing.
+{worried:100} {determined:100} Call emergency services now. Those can be signs of a heart attack, and it is safer to be wrong than late. {determined:75} Have him sit down and stay still, and don't let him drive. {worried:75} Stay with him, {determined:50} keep the phone on speaker, {worried:100} and tell them exactly what you told me. {misty} You're doing the right thing.

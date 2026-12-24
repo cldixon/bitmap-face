@@ -446,3 +446,25 @@ than a mirror.
 The reference faces are transcribed from Big Mess o' Wires,
 [Hacking the Happy Mac](https://www.bigmessowires.com/2015/02/05/hacking-the-happy-mac/).
 Faces only — the surrounding chassis is Apple's artwork and is not included.
+
+## Directed faces: a target face for every token
+
+`bitmap_face/directed/` holds text with the face written into it, for training a
+head that outputs the face itself rather than an emotion label. A score marks
+the word each face goes up on, so timing and anticipation are part of the data:
+
+```
+{lens} Let's look at the loop. ... {skeptical:100} which is... {idea} oh.
+```
+
+Faces are the 93 keyframes plus the drawings in `drawings.py`, which add what
+the 26 knobs cannot (glasses, a light bulb, a finger at the lips). Intensity 25
+is accepted but mostly reads as a blank face, so the sample does not use it.
+
+```sh
+uv sync --group face
+python -m bitmap_face.directed.score                      # sample.txt -> sample.jsonl, faces.jsonl
+python -m bitmap_face.directed.review --out review.html   # a page to watch it on
+```
+
+`Score.for_tokens` puts the faces on any tokenizer's tokens.
