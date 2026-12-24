@@ -100,3 +100,15 @@ def test_a_person_sullen_all_through_one_recording_is_seen_against_their_others(
     alone = knobs.to_knobs(flat, *rest)[0][0][:, curve].mean()
     known = knobs.to_knobs(flat, *rest, span)[0][0][:, curve].mean()
     assert known < alone - 0.2
+
+
+def test_moods_stray_slowly_and_only_as_far_as_allowed():
+    torch = pytest.importorskip("torch")
+    from bitmap_face.motion.train import strayed
+
+    torch.manual_seed(0)
+    mood = torch.zeros(64, 120, 7)
+    assert torch.equal(strayed(mood, 0.0), mood)
+    off = strayed(mood, 0.5)
+    assert 0.1 < off.std() < 0.6
+    assert off.diff(dim=1).abs().mean() < 0.1 * off.abs().mean()

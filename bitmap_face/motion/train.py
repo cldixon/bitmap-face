@@ -39,6 +39,7 @@ class TrainConfig:
     val_batches: int = 20
     seed: int = 0
     untold_mood: float = 0.15  # share of windows not told the mood
+    loose_mood: float = 0.0  # most a told mood strays from the face's own, in its units
     base_lr: float = 1.0  # times `lr`, for the weights that came from `begin`
 
 
@@ -79,6 +80,19 @@ def corrupted(past: torch.Tensor, share: float, codes: int, slots: list[int]) ->
     may[slots] = True
     hit &= may
     return torch.where(hit, torch.randint_like(past, codes), past)
+
+
+def strayed(mood: torch.Tensor, most: float, every: int = 15) -> torch.Tensor:
+    """
+    Moods (b, t, k) with slow noise, by a different amount per window. A mood guessed from
+    words never quite fits the face so far; a model that has only seen moods that fit
+    keeps correcting itself, and flickers.
+    """
+    b, t, k = mood.shape
+    knots = torch.randn(b, k, t // every + 2, device=mood.device)
+    noise = F.interpolate(knots, size=t, mode="linear", align_corners=True)
+    noise = noise + torch.randn(b, k, 1, device=mood.device)
+    return mood + most * torch.rand(b, 1, 1, device=mood.device) * noise.transpose(1, 2)
 
 
 @torch.no_grad()
@@ -162,7 +176,7 @@ def train(
             talk = torch.where(hide, UNTOLD, talk)
             if mcfg.moods:
                 hide = torch.rand(len(talk), 1, 1, device=talk.device) < cfg.untold_mood
-                mood = mood[:, 1:].masked_fill(hide, float("nan"))
+                mood = strayed(mood[:, 1:], cfg.loose_mood).masked_fill(hide, float("nan"))
             else:
                 mood = None
             past = corrupted(seq[:, :-1], cfg.corrupt, mcfg.codes, slots)

@@ -130,9 +130,13 @@ def louder(guess: np.ndarray, spread: np.ndarray, gain: float = 1.0) -> np.ndarr
 
 
 def frames(steps: np.ndarray, n: int) -> np.ndarray:
-    """(t, moods) at the reader's pace -> (n, moods), one per face."""
+    """
+    (t, moods) at the reader's pace -> (n, moods), one per face. Smoothed a little, or
+    guesses turn faster than recorded moods do and the face flickers after them.
+    """
     at = np.arange(n) / STRIDE
-    return np.stack([np.interp(at, np.arange(len(steps)), c) for c in steps.T], 1)
+    full = np.stack([np.interp(at, np.arange(len(steps)), c) for c in steps.T], 1)
+    return smoothed(full, SIGMA / 2 * FPS)
 
 
 def fit_reader(
