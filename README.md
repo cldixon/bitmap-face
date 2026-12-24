@@ -522,3 +522,18 @@ The gain over the motion model alone is 0.17 (95% interval 0.03 to 0.32).
 Frowns do not improve, and written angry lines come out smiling: the recordings
 are friendly conversations. Head movement is not tied to words. The recordings
 are of real people and are not in this repository.
+
+**Strong feelings.** An experiment on top: when the GoEmotions head is sure a
+sentence is angry or sad, a drawn pose for that feeling replaces the mood read
+from words, except for the mouth's opening (`mood.strong`, `mood.felt`).
+
+| | |
+| --- | --- |
+| 15 new angry / 15 new sad / 20 other sentences: any pose | 13 / 12 / 0 |
+| 4,000 sentences of recorded talk: any pose | 3.4% |
+| Smile in the second half of four test replies, sad / angry, before | 0.09 / 0.61 |
+| ... after | -0.34 / -0.28 |
+| Smile correlation with real people, measured on the moods, before / after, at full strength | 0.51 / 0.48 |
+
+The last row is the price: real people do grin through complaints. A posed face
+also moves its head and mouth less.

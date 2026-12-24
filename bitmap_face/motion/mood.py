@@ -239,3 +239,63 @@ def fit_reader(
             if late >= 1:
                 break
     return {"best": max(log, key=lambda v: v["mean_r"]), "log": log}
+
+
+# -- strong feelings, from the emotion head --------------------------------------
+
+#: The recordings are friendly conversations: people in them grin through a complaint.
+#: So anger and sadness are set by hand-drawn poses when the emotion head is sure of them.
+STRONG = {"anger": ("anger", "disgust"), "sadness": ("sadness", "pained")}
+#: The head's probability at which a pose begins to show, and at which it has taken over.
+SURE = (0.4, 0.65)
+#: How much of a feeling is left a sentence later, if that sentence says nothing either way.
+LINGER = 0.7
+#: The knobs a feeling sets. The mouth's opening stays with the speech.
+POSED = [i for i, n in enumerate(MOOD) if n != "open"]
+
+
+def pose(label: str, center: np.ndarray, scale: np.ndarray, strength: float = 0.7) -> np.ndarray:
+    """
+    A teaching label's face as a mood, within what `louder` allows. At full strength it
+    is further out than recorded moods go, and the face freezes and flickers.
+    """
+    from bitmap_face.express.labels import KNOB_NAMES, knobs
+
+    face = dict(zip(KNOB_NAMES, knobs(label, 1.0)))
+    names = {"curve": "mouth_curve", "raise_l": "brow_raise_l", "tilt_l": "brow_tilt"}
+    names |= {"open_l": "eye_open_l", "width": "mouth_width", "open": "mouth_open"}
+    raw = np.array([face[names.get(n, n)] for n in MOOD])
+    z = np.clip((raw - center) / scale, -3.5, 3.5)
+    eyes = MOOD.index("open_l")
+    z[eyes] = max(z[eyes], -1.2)  # any lower for seconds on end and the eyes are drawn shut
+    return strength * z
+
+
+def strong(mixtures: list[np.ndarray]) -> np.ndarray:
+    """
+    Sentences of one reply, each (tokens, labels) from the emotion head reading it alone
+    -> (sentences, 2): how far each gives in to anger and to sadness, 0 to 1.
+    """
+    from bitmap_face.express.labels import LABELS
+
+    out = np.zeros((len(mixtures), len(STRONG)))
+    for i, m in enumerate(mixtures):
+        p = np.array([sum(m[-1][LABELS.index(n)] for n in names) for names in STRONG.values()])
+        out[i] = np.clip((p - SURE[0]) / (SURE[1] - SURE[0]), 0, 1)
+        if i and not out[i].any():
+            out[i] = LINGER * out[i - 1]
+    return out / np.maximum(out.sum(1, keepdims=True), 1)
+
+
+def felt(
+    mood: np.ndarray, starts: np.ndarray, weights: np.ndarray, poses: np.ndarray, lead: float = 0.4
+) -> np.ndarray:
+    """
+    (frames, moods) from the reader, with the strong feelings laid over it. Sentence i
+    begins at `starts[i]` seconds and gives in by `weights[i]` to `poses` (2, moods).
+    """
+    k = np.searchsorted(starts, np.arange(len(mood)) / FPS + lead, side="right")
+    w = smoothed(np.concatenate([np.zeros((1, weights.shape[1])), weights])[k], 0.3 * FPS)
+    out = mood.copy()
+    out[:, POSED] = (mood * (1 - w.sum(1, keepdims=True)) + w @ poses)[:, POSED]
+    return out

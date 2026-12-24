@@ -5,7 +5,7 @@ torch = pytest.importorskip("torch")
 
 from bitmap_face.motion.knobs import MOVING
 from bitmap_face.motion.model import MotionConfig, MotionModel
-from bitmap_face.motion.mood import Reader, ReaderConfig, fit_reader, moods
+from bitmap_face.motion.mood import MOOD, Reader, ReaderConfig, felt, fit_reader, moods, strong
 from bitmap_face.motion.words import (
     LEAD,
     MINE,
@@ -130,3 +130,22 @@ def test_a_written_reply_is_laid_out_after_the_question():
     first = int(np.argmax(s["who"] == MINE))
     assert s["mine_at"][0, 0] <= first / 15 < s["mine_at"][0, 0] + 1 / 15
     assert not s["talk"][: first - 3].any() and s["talk"][first]
+
+
+def test_a_strong_feeling_takes_over_only_where_it_is_said():
+    pytest.importorskip("numpy")
+    from bitmap_face.express.labels import LABELS
+
+    def says(label, p):
+        m = np.full((2, len(LABELS)), (1 - p) / (len(LABELS) - 1))
+        m[-1, LABELS.index(label)] = p
+        return m
+
+    w = strong([says("joy", 0.9), says("anger", 0.9), says("neutral", 0.5), says("sadness", 0.9)])
+    assert w[0].tolist() == [0, 0] and w[1].tolist() == [1, 0] and w[3].tolist() == [0, 1]
+    assert 0 < w[2, 0] < 1 and w[2, 1] == 0
+    poses = np.stack([np.full(7, 2.0), np.full(7, -2.0)])
+    out = felt(np.ones((300, 7)), np.array([2.0, 6.0, 10.0, 14.0]), w, poses)
+    assert np.allclose(out[:70], 1)  # nothing before the angry sentence
+    assert np.allclose(out[120, [0, 1, 2]], 2) and np.allclose(out[280, 0], -2)
+    assert (out[:, MOOD.index("open")] == 1).all()

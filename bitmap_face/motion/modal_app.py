@@ -236,6 +236,43 @@ def read_texts(ids: list, rows: list):
 
 
 @app.function(
+    image=host_image,
+    gpu=GPU,
+    cpu=2,
+    memory=12288,
+    volumes={"/hub": hub.read_only()},
+    timeout=8 * 60,
+    scaledown_window=2,
+    max_containers=1,
+    retries=0,
+)
+def feel(texts: list[str], head: str = "live") -> list:
+    """What the emotion head (`express`) reads in each text: (label mixture, intensity) per token."""
+    import torch
+
+    from bitmap_face.express.head import load_head
+    from bitmap_face.express.host import HFHost
+
+    net, meta = load_head(Path(f"/hub/heads/{head}.pt"))
+    if meta.get("reduce"):
+        raise ValueError("this head wants reduced states")
+    net = net.eval().cuda()
+    host = HFHost(HOST, dtype="bfloat16")
+    ids = [list(host.tokenize(t).ids) for t in texts]
+    order = sorted(range(len(ids)), key=lambda i: len(ids[i]))
+    out: list = [None] * len(ids)
+    for a in range(0, len(order), 64):
+        some = order[a : a + 64]
+        states, _ = host.forward([ids[i] for i in some], meta["layers"])
+        with torch.no_grad():
+            read, _ = net(states.float().cuda())
+        mixture, strength = read.mixture.cpu().numpy(), read.intensity.cpu().numpy()
+        for row, i in enumerate(some):
+            out[i] = mixture[row, : len(ids[i])], strength[row, : len(ids[i])]
+    return out
+
+
+@app.function(
     image=image,
     gpu=GPU,
     cpu=2,
