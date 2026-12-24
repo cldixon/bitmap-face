@@ -32,7 +32,7 @@ canvas { display: block; image-rendering: pixelated; }
 #text .later { opacity: 0.55; }
 #text .now { background: var(--ink); color: var(--paper); }
 #text .labelled { border-bottom-color: var(--ink); }
-.note { margin: 0.75rem 0 0; max-width: 60ch; }
+.note { margin: 0.75rem 0 0; max-width: 60ch; white-space: pre-line; }
 button, select { font: inherit; color: inherit; background: var(--paper);
                  border: 1px solid var(--ink); border-radius: 0; }
 button { padding: 0.2rem 0.8rem; cursor: pointer; }
@@ -227,7 +227,7 @@ async function load(name) {
     speed.value = String(track.ms_per_token);
     $("speed-out").textContent = speed.value;
   }
-  $("note").textContent = track.note ?? "";
+  $("note").textContent = [track.prompt && `asked: ${track.prompt}`, track.note].filter(Boolean).join("\n");
   layout();
   show(-1);
 }
@@ -240,10 +240,10 @@ try {
   const query = new URLSearchParams(location.search);
   const asked = query.get("track");
   if (asked && names.includes(asked)) pick.value = asked;
-  if (names.length) await load(pick.value);
+  if (!names.length) throw new Error("empty index");
+  await load(pick.value);
   const token = Number(query.get("at"));
   if (track && Number.isInteger(token) && token >= 1 && token <= track.frames.length) show(token - 1);
-  else throw new Error("empty index");
 } catch (err) {
   status.textContent = "no tracks yet.\nrun: python -m bitmap_face.express.demo --planted --out web/face32/tracks/planted.json";
 }

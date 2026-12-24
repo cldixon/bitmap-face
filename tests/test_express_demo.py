@@ -91,4 +91,4 @@ def test_committed_tracks_are_well_formed() -> None:
         knobs = np.array([f["knobs"] for f in t["frames"]])
         assert knobs.shape[1] == 26 and (knobs >= _LO - 1e-4).all() and (knobs <= 1 + 1e-4).all()
         assert all(len(f["latent"]) == 16 for f in t["frames"])
-        assert t["tokens"][-1]["end"] <= len(t["text"])
+        assert t["tokens"][-1]["end"] <= len(t["text"].encode("utf-16-le")) // 2

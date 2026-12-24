@@ -233,6 +233,29 @@ def _where(head: FaceHead) -> torch.device:
     return head.mix.device
 
 
+def state_scale(
+    d: TokenData, rows: np.ndarray, max_tokens: int = 100_000
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Mean and standard deviation of every state dimension over the tokens of
+    `rows`, each (layers, width). Stops after `max_tokens`: `rows` is already
+    shuffled, and the caches can be larger than memory.
+    """
+    total = np.zeros(d.cache.states.shape[1:], dtype=np.float64)
+    squares = np.zeros_like(total)
+    n = 0
+    for i in rows:
+        x = d.cache.states_of(int(i)).astype(np.float64)
+        total += x.sum(0)
+        squares += (x**2).sum(0)
+        n += len(x)
+        if n >= max_tokens:
+            break
+    mean = total / max(n, 1)
+    std = np.sqrt(np.maximum(squares / max(n, 1) - mean**2, 0.0))
+    return torch.from_numpy(mean).float(), torch.from_numpy(std).float()
+
+
 def _split(n: int, holdout: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
     order = np.random.default_rng(seed).permutation(n)
     held = max(1, round(holdout * n)) if holdout > 0 else 0
@@ -291,6 +314,7 @@ def fit(
             dropout=cfg.dropout,
         )
     )
+    head.set_scale(*state_scale(d, rows))
     device = _device(cfg.device)
     head.to(device)
     class_weight = _class_weight(d, rows, cfg.class_balance)
@@ -663,6 +687,7 @@ def run_goemotions(
     layers: Sequence[int] | None = None,
     reduce: int | None = None,
     limit: int | None = None,
+    dev_limit: int | None = None,
     save: Path | None = None,
     say: Callable[[str], None] | None = _say,
 ) -> tuple[FaceHead, dict]:
@@ -671,7 +696,7 @@ def run_goemotions(
     dirs: dict[str, Path] = {}
     cache_seconds: dict[str, float] = {}
     built = None
-    for split, n in (("train", limit), ("dev", None)):
+    for split, n in (("train", limit), ("dev", dev_limit)):
         source = f"goemotions-{split}" + (f"-{n}" if n else "")
         suffix = "" if layers is None else "-L" + "_".join(str(i) for i in layers)
         suffix += f"-r{reduce}" if reduce else ""
@@ -809,6 +834,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     g.add_argument("--layers", type=int, nargs="+")
     g.add_argument("--reduce", type=int)
     g.add_argument("--limit", type=int, help="use only the first N training comments")
+    g.add_argument("--dev-limit", type=int, help="score on only the first N dev comments")
 
     p = sub.add_parser("planted", help="the planted-signal self-check")
     common(p)
@@ -829,9 +855,14 @@ def main(argv: Sequence[str] | None = None) -> None:
             layers=args.layers,
             reduce=args.reduce,
             limit=args.limit,
+            dev_limit=args.dev_limit,
             save=args.save,
         )
-        out = args.out or (OUT_PATH if args.host.startswith("tiny") and not args.limit else None)
+        out = args.out or (
+            OUT_PATH
+            if args.host.startswith("tiny") and not (args.limit or args.dev_limit)
+            else None
+        )
     elif args.command == "planted":
         _, result = run_planted(cfg, host=args.host, n_train=args.n_train)
         out = args.out

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,7 +12,7 @@ torch = pytest.importorskip("torch")
 
 from bitmap_face.express import cache, labels, planted, train
 from bitmap_face.express.cache import Item, StateCache
-from bitmap_face.express.head import HeadOutput
+from bitmap_face.express.head import FaceHead, HeadConfig, HeadOutput
 from bitmap_face.express.host import TinyHost
 from bitmap_face.express.labels import LABEL_INDEX, LABELS, Span
 
@@ -344,10 +345,10 @@ def test_comment_scoring_follows_the_baseline_convention(tmp_path) -> None:
 
 def test_modal_app_imports_without_modal_and_its_steps_run_with_a_tiny_host(tmp_path) -> None:
     """
-    modal_app.py cannot be run here (no Modal). This runs the two functions its
-    remote steps call, with a TinyHost standing in for the Hugging Face model --
-    so the wiring from plan -> cache -> train -> result.json is real, and only
-    the Modal decorators and the model download are untested.
+    This runs the functions modal_app.py's remote steps call, with a TinyHost
+    standing in for the Hugging Face model -- so the wiring from plan -> cache ->
+    train -> result.json is real, and only the Modal decorators and the model
+    download are untested.
     """
     from bitmap_face.express import modal_app
 
@@ -356,6 +357,11 @@ def test_modal_app_imports_without_modal_and_its_steps_run_with_a_tiny_host(tmp_
     where = modal_app.plan("Org/Some-Model", layers="1,2", reduce=16, limit=300, root=str(tmp_path))
     assert where["name"] == "Org_Some-Model-L1_2-r16"
     assert where["train"].endswith("states/Org_Some-Model-L1_2-r16/train-300")
+    assert where["dev"].endswith("/dev") and where["run"].endswith("r16-300")
+    small = modal_app.plan("Org/Some-Model", limit=64, dev_limit=32)
+    assert (
+        small["dev"].endswith("/dev-32") and small["run"] != modal_app.plan("Org/Some-Model")["run"]
+    )
 
     cached = data_cache()
     if cached is None:
@@ -365,8 +371,8 @@ def test_modal_app_imports_without_modal_and_its_steps_run_with_a_tiny_host(tmp_
     assert metas["train"]["n_examples"] == 300 and metas["dev"]["n_examples"] == 5426
     assert metas["train"]["width"] == 16 and metas["train"]["layers"] == [1, 2]
     result = modal_app._run_train(where, epochs=1, device="cpu", width=64, proj=32)
-    assert (tmp_path / "runs" / where["name"] / "head.pt").exists()
-    written = json.loads((tmp_path / "runs" / where["name"] / "result.json").read_text())
+    assert (Path(where["run"]) / "head.pt").exists()
+    written = json.loads((Path(where["run"]) / "result.json").read_text())
     assert written["dev_comments"]["n_labels"] == 17
     assert written["dev_comments"]["macro_f1"] == result["dev_comments"]["macro_f1"]
     assert written["reduce"] == [16, 0] and written["head"]["parameters"] < 2_000_000
@@ -380,3 +386,35 @@ def data_cache():
         return data.fetch(download=False).parent
     except data.DataError:
         return None
+
+
+def test_a_head_sees_past_a_large_constant_in_the_states() -> None:
+    """
+    A pretrained model's states carry a big constant offset; the head is fed
+    the difference from it. Same numbers with and without the offset.
+    """
+    torch.manual_seed(0)
+    head = FaceHead(HeadConfig(hidden_size=8, n_layers_in=2, width=16, proj=8)).eval()
+    x = torch.randn(1, 50, 2, 8)
+    moved = x * 3.0 + 100.0
+    raw, _ = head(moved)
+    assert raw.mixture.std(1).max().item() < 0.02  # drowned: every token looks alike
+    head.set_scale(moved[0].mean(0), moved[0].std(0))
+    seen, _ = head(moved)
+    head.set_scale(x[0].mean(0), x[0].std(0))
+    plain, _ = head(x)
+    assert torch.allclose(seen.label_logits, plain.label_logits, atol=1e-3)
+
+
+def test_state_scale_uses_only_the_rows_it_is_given_and_survives_dead_dimensions(tmp_path) -> None:
+    items = [Item(t, mixture=_mixture(neutral=1.0)) for t in ("one two three", "four", "five six")]
+    host = TinyHost(hidden_size=16, n_layers=1, n_heads=2)
+    cache.build(host, items, tmp_path / "c", layers=[0, 1])
+    d = train.build_targets(cache.StateCache(tmp_path / "c", in_memory=True), 0)
+    d.cache.states[:, 0, 5] = 2.0
+    mean, std = train.state_scale(d, np.array([0, 2]))
+    kept = np.concatenate([d.cache.states_of(0), d.cache.states_of(2)]).astype(np.float64)
+    assert np.allclose(mean, kept.mean(0), atol=1e-4) and np.allclose(std, kept.std(0), atol=1e-4)
+    head = FaceHead(HeadConfig(hidden_size=16, n_layers_in=2, width=16, proj=8))
+    head.set_scale(mean, std)
+    assert float(head.scale[0, 5]) == 1.0

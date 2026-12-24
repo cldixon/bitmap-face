@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>face32 chat</title>
+<style>
+/* The same ink-and-paper as index.html; this page only adds the conversation. */
+:root { --ink: #000; --paper: #fff;
+        --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { :root { --ink: #fff; --paper: #000; } }
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); }
+body { margin: 0; padding: 1.5rem; font: 12px/1.5 var(--mono); }
+h1 { font-size: 12px; font-weight: 700; margin: 0 0 1.25rem; letter-spacing: 0.06em; }
+h1 span { font-weight: 400; }
+main { display: flex; flex-wrap: wrap; gap: 2rem; align-items: flex-start; }
+section { border: 1px solid var(--ink); padding: 0.9rem 1rem 1rem; }
+h2 { font-size: 12px; font-weight: 700; margin: -0.9rem -1rem 0.9rem; padding: 0.25rem 1rem;
+     border-bottom: 1px solid var(--ink); }
+.stage { display: flex; flex-direction: column; gap: 0.75rem; padding: 0; border: 0;
+         width: min-content; }
+.screen { border: 1px solid var(--ink); padding: 16px; width: max-content; line-height: 0; }
+canvas { display: block; image-rendering: pixelated; }
+.status { margin: 0; min-height: 4.5em; white-space: pre-line; }
+.side { display: flex; flex-direction: column; gap: 1.25rem; flex: 1 1 26rem; max-width: 46rem; }
+.row { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: center; }
+#log { display: flex; flex-direction: column; gap: 0.9rem; font-size: 15px; line-height: 1.7;
+       min-height: 12em; max-height: 26rem; overflow-y: auto; }
+#log p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+#log .you::before { content: "> "; }
+#log .now { background: var(--ink); color: var(--paper); }
+form { display: flex; gap: 0.75rem; margin-top: 0.9rem; }
+input[type=text] { flex: 1; min-width: 0; font: inherit; font-size: 15px; color: inherit;
+       background: var(--paper); border: 1px solid var(--ink); border-radius: 0; padding: 0.3rem 0.5rem; }
+button { font: inherit; color: inherit; background: var(--paper);
+                 border: 1px solid var(--ink); border-radius: 0; }
+button { padding: 0.2rem 0.8rem; cursor: pointer; }
+button:hover:enabled { background: var(--ink); color: var(--paper); }
+button:focus-visible, input:focus-visible { outline: 1px dotted var(--ink);
+                 outline-offset: 2px; }
+.error { margin: 0.5rem 0 0; min-height: 1.5em; }
+.error:not(:empty)::before { content: "! "; }
+a { color: inherit; }
+</style>
+</head>
+<body>
+<h1>face32 chat <span>&mdash; a language model writes, and a head reading over its shoulder makes the face</span></h1>
+<main>
+  <section class="stage">
+    <div class="screen"><canvas id="face" width="32" height="32" role="img" aria-label="The model's face"></canvas></div>
+    <p id="status" class="status">loading&hellip;</p>
+  </section>
+
+  <div class="side">
+    <section>
+      <h2>chat</h2>
+      <div id="log" role="log" aria-label="Conversation" tabindex="0"></div>
+      <form id="form">
+        <input id="message" type="text" aria-label="Your message" autocomplete="off" maxlength="2000" autofocus>
+        <button id="send" type="submit">send</button>
+      </form>
+      <p id="error" class="error" role="alert"></p>
+    </section>
+    <p class="hint">Served by <code>python -m bitmap_face.express.chat --head HEAD.pt</code>. <a href="./track.html">recorded tracks</a></p>
+  </div>
+</main>
+
+<script type="module">
+/*
+ * Sends the conversation to chat.py and plays the reply as it arrives: one
+ * JSON line per token, each with its text and the knobs of its face. Tokens are
+ * queued and shown at a readable pace, so text and face stay together however
+ * fast or unevenly the model writes.
+ *
+ * Everything the model says is written with textContent -- it is data.
+ */
+import { Face32 } from "./decoder.js";
+import { FacePlayer, mount } from "./player.js";
+
+const MS_PER_TOKEN = 180;
+const $ = (id) => document.getElementById(id);
+const status = $("status");
+
+let face;
+try {
+  face = await Face32.load(new URL("../../data/face32/", import.meta.url).href);
+} catch (err) {
+  status.textContent = `could not load the decoder (${err.message})`;
+  throw err;
+}
+const player = new FacePlayer(face, { idle: false });
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const view = mount(player, $("face"), { scale: 10, on: css("--ink"), off: css("--paper") });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () =>
+  view.colours(css("--ink"), css("--paper")));
+status.textContent = "say something.";
+
+const log = $("log");
+const messages = [];
+
+function line(who, text = "") {
+  const p = document.createElement("p");
+  p.className = who;
+  p.textContent = text;
+  log.append(p);
+  log.scrollTop = log.scrollHeight;
+  return p;
+}
+
+/** The response's events, one parsed JSON line at a time. */
+async function* events(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const lines = (rest + value).split("\n");
+    rest = lines.pop();
+    for (const l of lines) if (l) yield JSON.parse(l);
+  }
+}
+
+function show(p, event, n) {
+  p.querySelector(".now")?.classList.remove("now");
+  const span = document.createElement("span");
+  span.className = "now";
+  span.textContent = event.text;
+  p.append(span);
+  log.scrollTop = log.scrollHeight;
+  const f = event.frame;
+  player.setKnobs(f.knobs, { duration: MS_PER_TOKEN, holdGaze: true });
+  status.textContent =
+    `token ${n}\n${f.label} ${f.p}  intensity ${f.intensity}${f.cue ? `  cue: ${f.cue}` : ""}`;
+}
+
+async function answer() {
+  const response = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ messages }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error ?? `the server said ${response.status}`);
+  }
+  const p = line("it");
+  let text = "";
+  let n = 0;
+  let next = 0;
+  let end = null;
+  for await (const event of events(response)) {
+    if (event.error) throw new Error(event.error);
+    if (event.done) {
+      end = event;
+      break;
+    }
+    const wait = next - performance.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    next = performance.now() + MS_PER_TOKEN;
+    text += event.text;
+    show(p, event, ++n);
+  }
+  if (!end) throw new Error("the reply was cut off");
+  if (!text.trim()) throw new Error("the model said nothing");
+  p.querySelector(".now")?.classList.remove("now");
+  status.textContent += `\n${end.tokens} tokens in ${end.seconds}s`;
+  return text;
+}
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const said = $("message").value.trim();
+  if (!said || $("send").disabled) return;
+  $("message").value = "";
+  $("error").textContent = "";
+  $("send").disabled = true;
+  line("you", said);
+  messages.push({ role: "user", content: said });
+  status.textContent = "reading\u2026";
+  try {
+    messages.push({ role: "assistant", content: await answer() });
+  } catch (err) {
+    messages.pop(); // so the next message still follows a reply
+    $("error").textContent = err.message;
+    status.textContent = "";
+  } finally {
+    $("send").disabled = false;
+    $("message").focus();
+  }
+});
+</script>
+</body>
+</html>

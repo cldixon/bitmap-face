@@ -273,7 +273,7 @@ random weights and a tokenizer that needs no files: for tests and CPU runs.
 `HFHost` wraps a Hugging Face causal LM (the target is a ~2B Qwen); it takes
 the repo id as an argument and imports `transformers` only when built.
 
-**The head** (`head.py`). Each layer is scaled to unit RMS, a learned softmax
+**The head** (`head.py`). Each layer is standardised and scaled to unit RMS, a learned softmax
 mixes the layers, a linear layer projects to 256, and a two-layer GRU feeds
 three linear outputs. A GRU rather than a small transformer because the host
 has already paid for attention; what is left is holding a state across a span
@@ -323,32 +323,56 @@ tokens went by, not what they mean, so the head is a recurrent classifier over
 hashed word identities seen through a random network: it should land well
 above always-neutral and below n-grams, and it does. Whether a trained model's
 hidden states beat the n-gram row is the experiment this was built for, and it
-has not been run -- there was no way to download a model where this was
-written. Two things also differ from the baseline's protocol: the head is not
+has not been run yet. Two things also differ from the baseline's protocol: the head is not
 refitted on all of train after its threshold is chosen, and its output is one
 softmax mixture rather than a probability per label.
 
-**Not run.** `modal_app.py` caches a Hugging Face host over GoEmotions on a
-small GPU and trains the head; it was written without a Modal token and has
-never executed. `HFHost` has only been run against a two-layer Qwen2 with
-random weights built in the tests.
+**With a real model.** `Qwen/Qwen3.5-2B` now goes through the whole path, on a
+CPU and on a Modal T4. These runs are dummies, sized to show that the parts
+connect; dev is only the first 64 or 200 comments, so none of the scores belong
+in the table above:
+
+| Qwen3.5-2B, layers 8, 16, 24 | Macro-F1 | Micro-F1 |
+| --- | --- | --- |
+| 64 comments, one step, 64 dev (Modal) | 0.145 | 0.159 |
+| 1,200 comments, 6 epochs, 200 dev, states as they come | 0.112 | 0.187 |
+| ... the same, states standardised | 0.272 | 0.422 |
+
+The last two rows are the one thing learned. A third to a half of the energy in
+a Qwen state is the same at every token, and a head fed that made one face for
+good news and bad alike. The head now standardises each dimension by its
+statistics over the training tokens. The TinyHost numbers above were measured
+before that change. Whether Qwen beats the n-gram row needs the full run.
+
+**Talking to it** (`chat.py`). A message goes through the chat template, the host
+writes a reply, and each token's hidden states -- the ones already computed to
+choose the next token -- go through `FaceStream` to the browser. The head starts
+at the reply's first token and does not read the user's message.
 
 ```sh
-uv sync --group face --group host           # torch; transformers only for HFHost
+uv sync --group face --group express --group host   # torch, scikit-learn, transformers
+python -m bitmap_face.express.train goemotions --host hf:Qwen/Qwen3.5-2B \
+    --limit 1200 --dev-limit 200 --epochs 6 --dropout 0.3 --class-balance 0.5 \
+    --batch-size 32 --save data/express/cache/head_qwen.pt   # a CPU and ~14 GB of memory
+python -m bitmap_face.express.chat --head data/express/cache/head_qwen.pt
+                                            # then http://127.0.0.1:4401/face32/chat.html
+modal run bitmap_face/express/modal_app.py --model Qwen/Qwen3.5-2B \
+    --limit 64 --dev-limit 64 --epochs 1 --message "..."     # ~2 min, a few cents
+
 python -m bitmap_face.express.train planted --epochs 8 --batch-size 16 --lr 3e-3   # ~20 s
 python -m bitmap_face.express.train goemotions --host tiny:256x4 --layers 0 2 4 \
     --epochs 6 --dropout 0.3 --class-balance 0.5 \
     --save data/express/cache/head_tinyhost.pt   # ~5 min; rewrites head_tinyhost.json
 python -m bitmap_face.express.demo --planted --out web/face32/tracks/planted.json
 bun run panel                               # then http://localhost:4400/face32/track.html
-modal run bitmap_face/express/modal_app.py --model <hub-repo-id>   # never run; see the file
 ```
 
 `web/face32/track.html` plays an exported track: the text appears a token at a
 time and each token's knobs go to the same `FacePlayer` as everything else.
-Two tracks are committed -- the planted one, where the face can be seen
-turning on the marker four tokens before the underlined span, and the
-GoEmotions head reading a sentence, which is as good as a random host allows.
+Committed tracks: the planted one, where the face can be seen turning on the
+marker four tokens before the underlined span; the GoEmotions head reading a
+sentence behind a random host; and three replies written by Qwen, with the
+1,200-comment head reading them.
 
 ## Layout
 
@@ -366,7 +390,7 @@ bitmap_face/export.py       run records -> a compact index
 web/                        the control panel: vanilla JS, no dependencies
 bitmap_face/face32/         32 x 32 vocabulary, autoencoder, preview (see above)
 bitmap_face/express/        teaching labels, GoEmotions, text baseline, teacher prompt (see above)
-                            ... and the face head: hosts, head, state cache, trainer, Modal app
+                            ... and the face head: hosts, head, state cache, trainer, chat, Modal app
 web/face32/                 the live face: JS decoder, player, demo page (see above)
 tests/                      the conversion is the instrument, so it is tested first
 data/runs/                  run records
