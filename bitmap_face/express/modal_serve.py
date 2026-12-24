@@ -1,7 +1,7 @@
 """
 The live chat's model, on Modal: Qwen and the face head behind a private URL.
 
-    modal volume put bitmap-face-states HEAD.pt heads/live.pt    # which head answers
+    modal volume put bitmap-face-states HEAD.pt heads/NAME.pt    # then name it in HEAD below
     modal deploy bitmap_face/express/modal_serve.py              # prints the URL
     modal workspace proxy-tokens create --name bitmap-face-chat  # the caller's key
     modal workspace proxy-tokens allow TOKEN_ID main             # if it says "invalid credentials"
@@ -20,8 +20,10 @@ without the key. There is never more than one GPU, and it is let go IDLE_SECONDS
 after the last request. That wait is billed: shorter is cheaper, longer means
 fewer slow first messages.
 
-**Changing the head.** A running container keeps the head it loaded, so put the
-new file on the volume and deploy again.
+**Changing the head.** Upload it under a new name, change HEAD and deploy. Do not
+overwrite the old file: Modal skips a deploy whose code has not changed, and the
+memory snapshot would go on answering with the head it was taken with. The heads
+already on the volume are `practice-1200` and `goemotions-full`.
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ from bitmap_face.express import modal_app
 from bitmap_face.express.modal_app import MOUNT, modal
 
 APP_NAME = "bitmap-face-chat"
-HEAD = f"{MOUNT}/heads/live.pt"
+HEAD = f"{MOUNT}/heads/goemotions-full.pt"
 IDLE_SECONDS = 120
 
 
