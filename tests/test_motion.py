@@ -72,7 +72,7 @@ def test_knobs_cut_at_unusable_frames_and_keep_a_short_blink():
     valid = np.ones(n, bool)
     valid[300:310] = False
     fau[300:310] = np.nan
-    out = knobs.to_knobs(fau, np.zeros((n, 2)), valid, np.array([[1.0, 2.0]]))
+    out = knobs.to_knobs(fau, np.zeros((n, 2)), np.zeros((n, 3)), valid, np.array([[1.0, 2.0]]))
     assert [len(k) for k, _ in out] == [150, 145]
     k, talk = out[0]
     assert np.isfinite(k).all() and np.isfinite(out[1][0]).all()

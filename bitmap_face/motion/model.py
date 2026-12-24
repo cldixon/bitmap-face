@@ -26,7 +26,7 @@ QUIET, TALKING, UNTOLD = 0, 1, 2
 @dataclass
 class MotionConfig:
     slots: int = 15  # codes in a face
-    codes: int = 64  # values each code can take
+    codes: int = 256  # values each code can take
     context: int = 120  # frames of the past, eight seconds at 15 fps
     width: int = 320
     layers: int = 6
