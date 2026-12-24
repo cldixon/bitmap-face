@@ -132,11 +132,16 @@ def fit_reader(
     lr: float = 1e-3,
     seed: int = 0,
     config: ReaderConfig | None = None,
+    shares: dict[str, float] | None = None,
 ) -> dict:
     """
     Learn mood from words. `tracks` has `now`, `soon`, `who`, `talk`, `mood` per frame and
     `start`, `length`, `held` per segment. `hear` is "own", "other" (words borrowed from
     elsewhere at the same times) or "none" (only who is talking when).
+
+    Segments may come with a `kind`, the collection they belong to: held-out people are
+    then scored per kind as well. `shares` says how much of the training each kind gets;
+    kinds it leaves out, and everything without it, get as much as they have of time.
     """
     import json
     import time
@@ -185,6 +190,16 @@ def fit_reader(
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.1)
     weight = np.array([max(len(c) - span, 1) for c in cut[False]], float)
     weight /= weight.sum()
+    kinds = {}
+    if "kind" in tracks:
+        long = tracks["length"] >= 20 * STRIDE
+        kinds = {h: tracks["kind"][(tracks["held"] == h) & long].astype(str) for h in cut}
+    if shares:
+        fixed = np.isin(kinds[False], list(shares))
+        for kind, share in shares.items():
+            weight[kinds[False] == kind] *= share / weight[kinds[False] == kind].sum()
+        weight[~fixed] *= (1 - sum(shares.values())) / max(weight[~fixed].sum(), 1e-9)
+        weight /= weight.sum()
 
     def guesses():
         model.eval()
@@ -222,6 +237,8 @@ def fit_reader(
         if step % max(steps // 15, 1) == 0 or late >= 1:
             g, t, w = guesses()
             r, talking = score(g, t), score(g[w], t[w])
+            of = np.repeat(kinds[True], [len(c) for c in cut[True]]) if kinds else np.array([])
+            by_kind = {str(k): score(g[of == k], t[of == k]) for k in np.unique(of)}
             log.append(
                 {
                     "step": step,
@@ -229,6 +246,7 @@ def fit_reader(
                     "mean_r": float(r.mean()),
                     "r": dict(zip(MOOD, r.round(4).tolist())),
                     "r_talking": dict(zip(MOOD, talking.round(4).tolist())),
+                    "r_kind": {k: v.round(3).tolist() for k, v in by_kind.items()},
                     "minutes": (time.time() - began) / 60,
                 }
             )

@@ -65,15 +65,19 @@ def uploaded(name: str) -> str:
     return path.name
 
 
-def states_of(host, ids: list, rows: list, layer: int, budget: int = 24000):
+def states_of(
+    host, ids: list, rows: list, layer: int, budget: int = 24000, basis: dict | None = None
+):
     """
     Token ids per text and the tokens wanted from each -> float16 (total wanted, width),
-    texts in order. Batches hold at most `budget` tokens, padding included.
+    texts in order. Batches hold at most `budget` tokens, padding included. `basis`
+    (center, scale, turn) shortens each state to the directions states mostly vary in.
     """
     import numpy as np
 
     first = np.cumsum([0] + [len(r) for r in rows])
-    out = np.zeros((first[-1], host.hidden_size), np.float16)
+    width = basis["turn"].shape[1] if basis else host.hidden_size
+    out = np.zeros((first[-1], width), np.float16)
     order, batch = sorted(range(len(ids)), key=lambda i: -len(ids[i])), []
     for n, i in enumerate(order):
         batch.append(i)
@@ -81,7 +85,10 @@ def states_of(host, ids: list, rows: list, layer: int, budget: int = 24000):
         if full:
             states, _ = host.forward([ids[j].tolist() for j in batch], [layer])
             for j, s in zip(batch, states[:, :, 0].float().numpy()):
-                out[first[j] : first[j + 1]] = s[rows[j]]
+                got = s[rows[j]]
+                if basis:
+                    got = ((got - basis["center"]) / basis["scale"]) @ basis["turn"]
+                out[first[j] : first[j + 1]] = got
             batch = []
     return out
 
@@ -92,13 +99,16 @@ def states_of(host, ids: list, rows: list, layer: int, budget: int = 24000):
     cpu=4,
     memory=24576,
     volumes={MOUNT: volume, "/hub": hub.read_only()},
-    timeout=15 * 60,
+    timeout=25 * 60,
     scaledown_window=2,
-    max_containers=1,
+    max_containers=4,
     retries=0,
 )
-def host_words(words: str, limit: int = 0) -> dict:
-    """Write STEM_states.npy: a row of zeros, then one state per word."""
+def host_words(words: str, basis: str = "", part: int = 0, parts: int = 1) -> dict:
+    """
+    Write STEM_states_PART.npy: one state per word of that part of the texts. The first
+    part begins with a row of zeros, so that row 0 is no word.
+    """
     import numpy as np
 
     from bitmap_face.express.host import HFHost
@@ -109,19 +119,25 @@ def host_words(words: str, limit: int = 0) -> dict:
     # A text's words are together, own words first, so count them text by text.
     owner = np.searchsorted(index, tokens, side="right") - 1
     edge = np.searchsorted(owner, np.arange(len(index)))
-    n = limit or len(index) - 1
-    ids = [flat[index[i] : index[i + 1]] for i in range(n)]
-    rows = [tokens[edge[i] : edge[i + 1]] - index[i] for i in range(n)]
+    bounds = np.searchsorted(index, np.linspace(0, index[-1], parts + 1))  # equal in tokens
+    texts = range(bounds[part], bounds[part + 1])
+    ids = [flat[index[i] : index[i + 1]] for i in texts]
+    rows = [tokens[edge[i] : edge[i + 1]] - index[i] for i in texts]
     host = HFHost(HOST, dtype="bfloat16")
     loaded = time.time()
-    states = states_of(host, ids, rows, LAYER)
+    short = None
+    if basis:
+        with np.load(f"{MOUNT}/{basis}") as z:
+            short = {k: z[k] for k in z.files}
+    states = states_of(host, ids, rows, LAYER, basis=short)
     read = time.time()
-    if not limit:
-        out = np.concatenate([np.zeros((1, states.shape[1]), np.float16), states])
-        np.save(f"{MOUNT}/{Path(words).stem}_states.npy", out)
-        volume.commit()
+    if part == 0:
+        states = np.concatenate([np.zeros((1, states.shape[1]), np.float16), states])
+    np.save(f"{MOUNT}/{Path(words).stem}_states_{part:02}.npy", states)
+    volume.commit()
     return {
-        "texts": n,
+        "part": part,
+        "texts": len(ids),
         "tokens": int(sum(map(len, ids))),
         "shape": states.shape,
         "finite": bool(np.isfinite(states).all()),
@@ -132,8 +148,12 @@ def host_words(words: str, limit: int = 0) -> dict:
 
 
 @app.local_entrypoint()
-def read_words(words: str, limit: int = 0):
-    print(host_words.remote(uploaded(words), limit))
+def read_words(words: str, basis: str = "", parts: int = 1, only: str = ""):
+    """`parts` run side by side and are kept as they finish; `only` "3,5" does those again."""
+    words, basis = uploaded(words), uploaded(basis) if basis else ""
+    todo = [int(i) for i in only.split(",")] if only else range(parts)
+    for done in host_words.starmap([(words, basis, i, parts) for i in todo]):
+        print(done, flush=True)
 
 
 @app.function(
@@ -156,9 +176,15 @@ def fit_moods(mood: str, words: str, hears: list[str], options: dict) -> dict:
 
     with np.load(f"{MOUNT}/{mood}") as z:
         tracks = {k: z[k] for k in z.files}
-    disk = np.load(f"{MOUNT}/{Path(words).stem}_states.npy", mmap_mode="r")
-    pieces = range(0, len(disk), 100000)
-    states = torch.cat([torch.from_numpy(disk[i : i + 100000].copy()).cuda() for i in pieces])
+    parts = sorted(Path(MOUNT).glob(f"{Path(words).stem}_states*.npy"))
+    disks = [np.load(p, mmap_mode="r") for p in parts]
+    states = torch.zeros(sum(map(len, disks)), disks[0].shape[1], dtype=torch.float16).cuda()
+    at = 0
+    for disk in disks:
+        for i in range(0, len(disk), 100000):
+            piece = torch.from_numpy(disk[i : i + 100000].copy())
+            states[at : at + len(piece)] = piece.cuda()
+            at += len(piece)
     out = {}
     options = dict(options)
     config = ReaderConfig(words=states.shape[1], **options.pop("config", {}))

@@ -9,9 +9,11 @@ The directions are not documented, so they were read off the videos, as the
 viewer sees them. `gaze` is (left, up), so both flip. `head` is degrees of (chin
 down, turned to the viewer's right, top leaning to the viewer's left).
 
-People differ in how strongly each unit fires, so every recording is scaled to
-its own range. Head turns are left in degrees, measured from the person's usual
-posture. Unusable frames are cut, never bridged: a recording becomes one or more
+People differ in how strongly each unit fires, so faces are scaled to the person's
+own range: over all their recordings where there are several (`person_range`), since
+someone sullen for a whole recording looks ordinary measured against that recording
+alone. Head turns are left in degrees, measured from the usual posture in the
+recording, because the camera moves between them. Unusable frames are cut, never bridged: a recording becomes one or more
 segments, and nothing downstream sees a jump the person did not make.
 """
 
@@ -75,8 +77,23 @@ def _lid_base(closed: np.ndarray, window: int = 45) -> np.ndarray:
     return np.percentile(np.lib.stride_tricks.sliding_window_view(p, window), 30, axis=1)
 
 
-def to_knobs(fau, gaze, head, valid, word_time) -> list[tuple[np.ndarray, np.ndarray]]:
-    """One recording -> [(knobs (n, 15), talking (n,) bool)] at 15 fps, a pair per segment."""
+PERCENTILES = (20, 10, 50, 98, 99)
+
+
+def person_range(faus: list[np.ndarray]) -> np.ndarray:
+    """(5, 24) percentiles of each unit over a person's usable frames, recordings weighted alike."""
+    least = min(map(len, faus))
+    some = [f[np.linspace(0, len(f) - 1, min(len(f), max(least, 600))).astype(int)] for f in faus]
+    return np.percentile(np.concatenate(some).astype(np.float32), PERCENTILES, axis=0)
+
+
+def to_knobs(
+    fau, gaze, head, valid, word_time, span: np.ndarray | None = None
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """
+    One recording -> [(knobs (n, 15), talking (n,) bool)] at 15 fps, a pair per segment.
+    `span` is the person's range; without it the recording is its own.
+    """
     cuts = segments(valid, MIN_SECONDS * 30)
     if not cuts:
         return []
@@ -88,7 +105,9 @@ def to_knobs(fau, gaze, head, valid, word_time) -> list[tuple[np.ndarray, np.nda
         (_smooth(fau[a:b]), _smooth(gaze[a:b]), _smooth(head[a:b]), fau[a:b, 23]) for a, b in cuts
     ]
     every, looks, heads = (np.concatenate([p[i] for p in parts]) for i in range(3))
-    lo20, lo10, lo50, hi98, hi99 = np.percentile(every, [20, 10, 50, 98, 99], axis=0)
+    if span is None:
+        span = np.percentile(every, PERCENTILES, axis=0)
+    lo20, lo10, lo50, hi98, hi99 = span
     mid = np.median(looks, axis=0)
     reach = np.maximum(np.percentile(np.abs(looks - mid), 97, axis=0), 1e-3)
     posture = np.median(heads, axis=0)

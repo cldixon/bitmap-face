@@ -87,3 +87,16 @@ def test_a_character_keeps_its_looks():
     out = m.roll(start, torch.zeros(4, 20, dtype=torch.long))
     assert (out[..., [0, 4]] == start[:, -1:, [0, 4]]).all()
     assert not (out[..., 1:4] == start[:, -1:, 1:4]).all()
+
+
+def test_a_person_sullen_all_through_one_recording_is_seen_against_their_others():
+    rng = np.random.default_rng(0)
+    n, smile = 1200, knobs.AU.index("LipCornerPuller")
+    warm, flat = (rng.uniform(0, 0.05, (n, 24)).astype(np.float32) for _ in range(2))
+    warm[:, smile] += np.linspace(0, 1, n)
+    rest = (np.zeros((n, 2)), np.zeros((n, 3)), np.ones(n, bool), np.zeros((0, 2)))
+    curve = knobs.MOVING.index("curve")
+    span = knobs.person_range([warm, flat])
+    alone = knobs.to_knobs(flat, *rest)[0][0][:, curve].mean()
+    known = knobs.to_knobs(flat, *rest, span)[0][0][:, curve].mean()
+    assert known < alone - 0.2
