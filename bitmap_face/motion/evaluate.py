@@ -39,6 +39,18 @@ class Meaning:
             mean = np.stack([np.bincount(inv, moving[:, c]) / n for c in cols], 1)
             self.table[group] = keys, mean
 
+    def save(self, path) -> None:
+        np.savez_compressed(
+            path, **{f"{g}_{i}": a for g, t in self.table.items() for i, a in enumerate(t)}
+        )
+
+    @classmethod
+    def load(cls, path) -> Meaning:
+        m = cls.__new__(cls)
+        with np.load(path) as z:
+            m.table = {g: (z[f"{g}_0"], z[f"{g}_1"]) for g in SLOTS}
+        return m
+
     def read(self, codes: np.ndarray) -> tuple[dict[str, np.ndarray], float]:
         """(..., 15) codes -> knobs by name, and the share of code groups never recorded."""
         out, strange = {}, 0.0

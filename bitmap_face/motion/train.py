@@ -59,6 +59,17 @@ class Windows:
         if "mood" in data:
             self.mood = torch.as_tensor(data["mood"].astype(np.float32), device=device)
 
+    @classmethod
+    def over(cls, tables, codes: torch.Tensor, talk: torch.Tensor, held: bool, context: int):
+        """Windows over codes and talk that are already on the device."""
+        w = cls.__new__(cls)
+        keep = (tables["held"] == held) & (tables["length"] > context + 1)
+        w.start, w.length, w.context = tables["start"][keep], tables["length"][keep], context
+        w.edge = np.cumsum(w.length - context)
+        w.codes, w.talk, w.mood = codes, talk, None
+        w.span = torch.arange(context + 1, device=codes.device)
+        return w
+
     def draw(self, n: int, rng: np.random.Generator):
         """Codes (n, context + 1, slots), talk (n, context + 1) and moods, if there are any."""
         u = rng.integers(0, self.edge[-1], n)
