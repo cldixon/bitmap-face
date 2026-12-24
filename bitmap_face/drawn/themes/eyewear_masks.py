@@ -765,7 +765,7 @@ def _bandana(cv, f, r):
     fold = curve((mid[0] - 4, mid[1] - f.curve * 2), (mid[0], mid[1] + f.curve * 3),
                  (mid[0] + 4, mid[1] - f.curve * 2))  # fmt: skip
     cv.line(fold, ink=1, thick=2) if kind != "black" else cv.line(fold, ink=0)
-    kx, ky = (right if s > 0 else left)
+    kx, ky = right if s > 0 else left
     kx = min(29, max(2, kx))
     cv.art(kx, ky, ".##.\n####\n####\n#..#\n#..#", anchor="centre")
 

@@ -499,7 +499,11 @@ def _head_back(cv, f, r):
     _face(cv, f, p, gap=5, eye_y=-6.5, brow=2.5, mouth_y=1.5, half=6, w=3, h=2, gape=5.5,
           brow_half=2.5)  # fmt: skip
     for s in (-1, 1):
-        cv.box(*map(round, p(s * 2 + f.turn_x * 1.5, -2.5)), *map(round, p(s * 2 + f.turn_x * 1.5, -2.5)), 1)
+        cv.box(
+            *map(round, p(s * 2 + f.turn_x * 1.5, -2.5)),
+            *map(round, p(s * 2 + f.turn_x * 1.5, -2.5)),
+            1,
+        )
     cv.arc(*p(0, 8), 4.5, 1.8, 15, 165)
     if r.chance("apple"):
         cv.set(*map(round, p(0, 13)))
@@ -595,7 +599,9 @@ def _single_line(cv, f, r):
     s = r.side("nose")
     up = _side(f, -s)[1]
     if kind == "brow_nose":
-        cv.line([p(-s * 7, -6.5 - 1.7 * up), p(-s * 2, -7 - 1.7 * up), p(0, -5), p(0, 2), p(s * 2, 2)])
+        cv.line(
+            [p(-s * 7, -6.5 - 1.7 * up), p(-s * 2, -7 - 1.7 * up), p(0, -5), p(0, 2), p(s * 2, 2)]
+        )
         _brow(cv, *p(s * 4.5, -6.5), s, f, half=2.5)
         cv.arc(*p(0, 2), 14 * f.sx, 12 * f.sx, 30, 150)
     else:

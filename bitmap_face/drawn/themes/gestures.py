@@ -187,7 +187,9 @@ def _put(cv, x, y, text, flip=False, solid=False, lean=0, up=False) -> tuple[int
         rows = [row[::-1] for row in rows]
     n, w, pad = len(rows), len(rows[0]), abs(lean)
     if lean:
-        rows = [" " * (pad + round(lean * (n - 1 - i) / (n - 1))) + row for i, row in enumerate(rows)]
+        rows = [
+            " " * (pad + round(lean * (n - 1 - i) / (n - 1))) + row for i, row in enumerate(rows)
+        ]
     x0, y0 = round(x) - w // 2 - pad, round(y) - n + 1
     cv.art(x0, y0, "\n".join(rows).translate(_SOLID if solid else _OUTLINE), clear=1)
     return x0 + pad, y0

@@ -99,9 +99,7 @@ def _eye(cv, f, side, x, y, w=None, h=None, kind="solid", thick=1):
 def _brow(cv, f, side, x, y, half=2.6, thick=1):
     up, tilt = (f.raise_l, f.tilt_l) if side < 0 else (f.raise_r, f.tilt_r)
     y = y - round(1.5 * up)
-    cv.line(
-        [(x - side * half, y + 1.6 * tilt), (x + side * half, y - 1.6 * tilt)], thick=thick
-    )
+    cv.line([(x - side * half, y + 1.6 * tilt), (x + side * half, y - 1.6 * tilt)], thick=thick)
 
 
 def _mouth(cv, f, x, y, half=None, kind="plain", thick=1, curve=None):
@@ -677,7 +675,9 @@ def _scattered_features(cv, f, r):
         bob = round(r.wave(0.8, i / 4)) if r.chance("adrift", 0.6) else 0
         x, y = f.at(x + r.whole(f"jx{i}", -1, 1), y + r.whole(f"jy{i}", -1, 1))
         spots.append((x, y + bob))
-    kinds = r.pick("kinds", (("ring", "solid"), ("solid", "bar"), ("half", "wide"), ("ring", "ring")))
+    kinds = r.pick(
+        "kinds", (("ring", "solid"), ("solid", "bar"), ("half", "wide"), ("ring", "ring"))
+    )
     for k, (x, y), kind in zip((-1, 1), spots, kinds):
         size = r.real(f"size{k}", 2.2, 4.0)
         _eye(cv, f, k, x, y, size, size, kind=kind)
@@ -844,7 +844,9 @@ def _plain_geometry(cv, f, r):
         "half": x * s > 0, "quarter": (x * s > 0) & (y < 0), "wedge": y < s * x - f.ry * 0.5,
         "bar": x * s > f.rx * 0.6, "none": x > 99,
     }[part]  # fmt: skip
-    kinds = r.pick("eyes", (("disc", "square"), ("half", "disc"), ("tri", "disc"), ("ring", "square")))
+    kinds = r.pick(
+        "eyes", (("disc", "square"), ("half", "disc"), ("tri", "disc"), ("ring", "square"))
+    )
     for k, ex, kind in zip((-1, 1), (10, 21), kinds[::s]):
         ex, ey = f.at(ex, 13)
         ex += round(f.gaze_x)
