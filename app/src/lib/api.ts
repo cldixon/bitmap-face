@@ -12,7 +12,8 @@ export type Frame = {
 };
 
 export type Token = { text: string; frame: Frame };
-type End = { done: true; tokens: number; seconds: number };
+/** `cut` when the reply hit the model service's length limit. */
+export type End = { done: true; tokens: number; seconds: number; cut?: boolean };
 type StreamEvent = Token | End | { error: string };
 
 export class SignedOut extends Error {}
@@ -43,11 +44,11 @@ export async function wake(): Promise<void> {
 }
 
 /** The reply to a conversation, a token at a time. */
-export async function* reply(messages: Message[]): AsyncGenerator<Token> {
+export async function* reply(messages: Message[]): AsyncGenerator<Token, End> {
   const response = await post("/api/chat", { messages });
   for await (const event of jsonLines<StreamEvent>(response.body!)) {
     if ("error" in event) throw new Error(event.error);
-    if ("done" in event) return;
+    if ("done" in event) return event;
     yield event;
   }
   throw new Error("the reply was cut off");

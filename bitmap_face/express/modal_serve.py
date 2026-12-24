@@ -78,7 +78,7 @@ if modal is not None:  # pragma: no cover - needs a Modal account
             from fastapi import FastAPI, HTTPException, Request
             from fastapi.responses import Response, StreamingResponse
 
-            from bitmap_face.express.chat import MAX_BODY, check_messages, events
+            from bitmap_face.express.chat import MAX_BODY, MAX_NEW_TOKENS, check_messages, events
 
             api = FastAPI(openapi_url=None)
 
@@ -91,7 +91,8 @@ if modal is not None:  # pragma: no cover - needs a Modal account
                 except ValueError as e:
                     raise HTTPException(400, str(e)) from e
                 return StreamingResponse(
-                    lines(events(self.chat.reply, messages)), media_type="application/x-ndjson"
+                    lines(events(self.chat.reply, messages, MAX_NEW_TOKENS)),
+                    media_type="application/x-ndjson",
                 )
 
             async def wake(request: Request) -> Response:

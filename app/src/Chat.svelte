@@ -97,7 +97,10 @@
       await ensureAwake();
       look("thinking", 0.7);
       let next = 0;
-      for await (const { text, frame } of reply(messages.slice(-REMEMBERED))) {
+      const tokens = reply(messages.slice(-REMEMBERED));
+      let step = await tokens.next();
+      for (; !step.done; step = await tokens.next()) {
+        const { text, frame } = step.value;
         await new Promise((done) => setTimeout(done, next - performance.now()));
         next = performance.now() + MS_PER_TOKEN;
         writing += text;
@@ -107,6 +110,7 @@
       }
       if (!writing.trim()) throw new Error("the model said nothing");
       messages.push({ role: "assistant", content: writing });
+      if (step.value.cut) feeling = "stopped at the length limit; say “go on” for more";
       seen();
     } catch (e) {
       // Put the message back, so the next one still follows a reply and nothing is retyped.

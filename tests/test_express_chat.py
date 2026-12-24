@@ -182,3 +182,12 @@ def test_the_server_serves_the_page_and_the_decoder_and_nothing_else(served) -> 
     assert request("GET", "/data/face32/decoder.json")[0] == 200
     for path in ("/pyproject.toml", "/../pyproject.toml", "/data/face32/../../pyproject.toml"):
         assert request("GET", path)[0] == 404
+
+
+def test_a_reply_that_runs_out_of_room_says_so() -> None:
+    def reply(messages):
+        yield from [("a", {}), ("b", {})]
+
+    assert list(chat.events(reply, []))[-1].get("cut") is None
+    assert list(chat.events(reply, [], 3))[-1]["cut"] is False
+    assert list(chat.events(reply, [], 2))[-1]["cut"] is True

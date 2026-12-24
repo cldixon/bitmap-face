@@ -38,7 +38,9 @@ ROOT = cache.data.ROOT
 PORT = 4401
 SYSTEM = "You are a friendly companion. Reply in one to three short sentences of plain text."
 MAX_BODY = 64 * 1024
-MAX_NEW_TOKENS = 120
+#: A stop for a reply that runs away, not a length to aim for: SYSTEM asks for short
+#: ones, but a story somebody asked for runs to a few hundred tokens.
+MAX_NEW_TOKENS = 600
 
 
 class Chat:
@@ -140,12 +142,15 @@ def check_messages(body: Any) -> list[dict[str, str]]:
 Reply = Callable[[Sequence[dict[str, str]]], Iterator[tuple[str, dict]]]
 
 
-def events(reply: Reply, messages: Sequence[dict[str, str]]) -> Iterator[dict]:
+def events(
+    reply: Reply, messages: Sequence[dict[str, str]], limit: int | None = None
+) -> Iterator[dict]:
     """
     What both servers stream, an object a line: {text, frame} per token, then {done}.
 
     A reply that fails part way ends in {error}, because by then the headers are
     sent and the page can only hear about it here; the exception still propagates.
+    With `limit`, the most tokens `reply` writes, {done} says whether it was `cut` there.
     """
     started, n = time.time(), 0
     try:
@@ -155,7 +160,8 @@ def events(reply: Reply, messages: Sequence[dict[str, str]]) -> Iterator[dict]:
     except Exception as e:
         yield {"error": f"{type(e).__name__}: {e}"}
         raise
-    yield {"done": True, "tokens": n, "seconds": round(time.time() - started, 2)}
+    end = {"done": True, "tokens": n, "seconds": round(time.time() - started, 2)}
+    yield end if limit is None else {**end, "cut": n >= limit}
 
 
 class _Handler(SimpleHTTPRequestHandler):
