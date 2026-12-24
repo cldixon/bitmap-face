@@ -8,7 +8,7 @@ from bitmap_face.motion.model import MotionConfig, MotionModel
 from bitmap_face.motion.train import Windows
 
 SMALL = MotionConfig(
-    slots=5, codes=8, context=12, width=32, layers=2, heads=4, code_width=32, dropout=0.0
+    slots=5, codes=8, context=12, width=32, layers=2, heads=4, code_width=32, dropout=0.0, held=()
 )
 
 
@@ -78,3 +78,12 @@ def test_knobs_cut_at_unusable_frames_and_keep_a_short_blink():
     assert np.isfinite(k).all() and np.isfinite(out[1][0]).all()
     assert k[49:53, 0].min() < 0.1 and k[:40, 0].min() > 0.4
     assert talk[20] and not talk[60]
+
+
+def test_a_character_keeps_its_looks():
+    torch.manual_seed(0)
+    m = MotionModel(MotionConfig(**{**vars(SMALL), "held": (0, 4)})).eval()
+    start = torch.randint(0, 8, (4, 3, 5))
+    out = m.roll(start, torch.zeros(4, 20, dtype=torch.long))
+    assert (out[..., [0, 4]] == start[:, -1:, [0, 4]]).all()
+    assert not (out[..., 1:4] == start[:, -1:, 1:4]).all()

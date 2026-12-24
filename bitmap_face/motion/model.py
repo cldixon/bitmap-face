@@ -35,6 +35,9 @@ class MotionConfig:
     code_layers: int = 2
     code_heads: int = 4
     dropout: float = 0.1
+    #: Slots that say who this is (head, wear, extra), not what they are doing. They are
+    #: copied from the last face: a character never seen in training must not melt.
+    held: tuple[int, ...] = (0, 1, 11, 12, 13, 14)
 
 
 class Block(nn.Module):
@@ -108,6 +111,10 @@ class MotionModel(nn.Module):
         x = self.code_norm(x)
         return torch.einsum("nsw,scw->nsc", x, self.heads[: j + 1]) + self.bias[: j + 1]
 
+    @property
+    def moving(self) -> list[int]:
+        return [s for s in range(self.cfg.slots) if s not in self.cfg.held]
+
     def forward(self, past, talk, target):
         """Logits (b*t, slots, codes) for `target` (b, t, slots), the frame after each past one."""
         state = self.read(past, talk).flatten(0, 1)
@@ -119,7 +126,10 @@ class MotionModel(nn.Module):
         c = self.cfg.context
         state = self.read(past[:, -c:], talk[:, -c:])[:, -1]
         known = past[:, 0, :0]
-        for _ in range(self.cfg.slots):
+        for slot in range(self.cfg.slots):
+            if slot in self.cfg.held:
+                known = torch.cat([known, past[:, -1:, slot]], 1)
+                continue
             logits = self._codes(state, known)[:, -1].float()
             if temperature <= 0:
                 pick = logits.argmax(-1, keepdim=True)

@@ -59,12 +59,15 @@ class Windows:
         return self.codes[idx].long(), self.talk[idx].long()
 
 
-def corrupted(past: torch.Tensor, share: float, codes: int) -> torch.Tensor:
+def corrupted(past: torch.Tensor, share: float, codes: int, slots: list[int]) -> torch.Tensor:
     if share <= 0:
         return past
     # The share varies by window, so clean pasts stay common.
     rate = torch.rand(past.shape[0], 1, 1, device=past.device) * 2 * share
     hit = torch.rand(past.shape, device=past.device) < rate
+    may = torch.zeros(past.shape[-1], dtype=torch.bool, device=past.device)
+    may[slots] = True
+    hit &= may
     return torch.where(hit, torch.randint_like(past, codes), past)
 
 
@@ -77,7 +80,8 @@ def validate(model, windows, n: int, batch: int) -> dict[str, float]:
     for _ in range(n):
         seq, talk = windows.draw(batch, rng)
         past, target = seq[:, :-1], seq[:, 1:]
-        logits = model(past, talk[:, 1:], target).float()
+        logits = model(past, talk[:, 1:], target).float()[:, model.moving]
+        past, target = past[..., model.moving], target[..., model.moving]
         flat = target.flatten(0, 1)
         loss = F.cross_entropy(logits.flatten(0, 1), flat.flatten(), reduction="none").view_as(flat)
         change = (past != target).flatten(0, 1).any(1)
@@ -109,6 +113,7 @@ def train(
     held = Windows(data, True, mcfg.context, device)
     model = MotionModel(mcfg).to(device)
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters", flush=True)
+    slots = model.moving
     fwd = torch.compile(model) if device == "cuda" else model
     decay = [p for p in model.parameters() if p.dim() >= 2]
     plain = [p for p in model.parameters() if p.dim() < 2]
@@ -133,10 +138,12 @@ def train(
             seq, talk = fit.draw(cfg.batch, rng)
             hide = torch.rand(len(talk), 1, device=talk.device) < cfg.untold
             talk = torch.where(hide, UNTOLD, talk)
-            past = corrupted(seq[:, :-1], cfg.corrupt, mcfg.codes)
+            past = corrupted(seq[:, :-1], cfg.corrupt, mcfg.codes, slots)
             with amp:
                 logits = fwd(past, talk[:, 1:], seq[:, 1:])
-            loss = F.cross_entropy(logits.float().flatten(0, 1), seq[:, 1:].flatten())
+            loss = F.cross_entropy(
+                logits.float()[:, slots].flatten(0, 1), seq[:, 1:, slots].flatten()
+            )
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
