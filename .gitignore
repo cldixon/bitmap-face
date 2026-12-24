@@ -8,3 +8,7 @@ node_modules
 bun.lock
 # downloaded datasets (GoEmotions etc.) -- fetched on demand, never committed
 data/express/cache/
+
+# the chat app is deployed, so its versions are pinned
+!app/bun.lock
+app/dist

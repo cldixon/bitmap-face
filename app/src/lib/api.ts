@@ -1,0 +1,72 @@
+/** The app's own server. It holds the password and the model's key; see server/index.ts. */
+
+export type Message = { role: "user" | "assistant"; content: string };
+
+/** One token's face, as bitmap_face/express/demo.py writes it. */
+export type Frame = {
+  label: string;
+  p: number;
+  intensity: number;
+  cue: string | null;
+  knobs: number[];
+};
+
+export type Token = { text: string; frame: Frame };
+/** `cut` when the reply hit the model service's length limit. */
+export type End = { done: true; tokens: number; seconds: number; cut?: boolean };
+type StreamEvent = Token | End | { error: string };
+
+export class SignedOut extends Error {}
+
+async function post(path: string, body: unknown = {}): Promise<Response> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (response.ok) return response;
+  const said = await response.json().catch(() => null);
+  const message = said?.error ?? `the server said ${response.status}`;
+  throw response.status === 401 ? new SignedOut(message) : new Error(message);
+}
+
+export async function signedIn(): Promise<boolean> {
+  return (await fetch("/api/session")).ok;
+}
+
+export async function signIn(password: string): Promise<void> {
+  await post("/api/login", { password });
+}
+
+/** Resolves once the model is loaded, which takes a while if it was asleep. */
+export async function wake(): Promise<void> {
+  await post("/api/wake");
+}
+
+/** The reply to a conversation, a token at a time. */
+export async function* reply(messages: Message[]): AsyncGenerator<Token, End> {
+  const response = await post("/api/chat", { messages });
+  for await (const event of jsonLines<StreamEvent>(response.body!)) {
+    if ("error" in event) throw new Error(event.error);
+    if ("done" in event) return event;
+    yield event;
+  }
+  throw new Error("the reply was cut off");
+}
+
+export async function* jsonLines<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const lines = (rest + decoder.decode(value, { stream: true })).split("\n");
+      rest = lines.pop()!;
+      for (const line of lines) if (line) yield JSON.parse(line) as T;
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}

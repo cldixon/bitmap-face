@@ -156,16 +156,22 @@ if modal is not None:  # pragma: no cover - needs a Modal account
     app = modal.App(APP_NAME)
     volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
     _MAPPER = "data/face32/mapper.pt"  # knobs -> latent, which chat needs
-    image = (
-        modal.Image.debian_slim(python_version="3.12")
-        .pip_install(*PACKAGES)
-        .env({"HF_HOME": f"{MOUNT}/huggingface"})
-        .add_local_python_source("bitmap_face")
+
+    def with_package(base: modal.Image) -> modal.Image:
+        """An image plus this repository's code; mounted, so it goes on last."""
         # The package looks for data/ beside itself, and it is mounted at /root.
         # Relative to the repository, where `modal run` is run from: inside a
         # container this file is /root/modal_app.py and has no repository above it.
-        .add_local_file(_MAPPER, f"/root/{_MAPPER}")
+        return base.add_local_python_source("bitmap_face").add_local_file(
+            _MAPPER, f"/root/{_MAPPER}"
+        )
+
+    base_image = (
+        modal.Image.debian_slim(python_version="3.12")
+        .pip_install(*PACKAGES)
+        .env({"HF_HOME": f"{MOUNT}/huggingface"})
     )
+    image = with_package(base_image)
     limits = {
         "image": image,
         "volumes": {MOUNT: volume},

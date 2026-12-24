@@ -374,6 +374,32 @@ marker four tokens before the underlined span; the GoEmotions head reading a
 sentence behind a random host; and three replies written by Qwen, with the
 1,200-comment head reading them.
 
+## The chat app
+
+`app/` is the live chat as a private web app, for trying the face from a phone.
+It is separate from the panel in `web/`: Bun, TypeScript and Svelte, sharing only
+the face decoder and player in `web/face32/`.
+
+```
+phone  --password-->  app/server (Bun, on Railway)  --Modal key-->  modal_serve.py (T4)
+       <--each token's text and 26 knobs, streamed back through both--
+```
+
+The model runs live for every message. Its GPU sleeps two minutes after the last
+one, so an idle app costs nothing on Modal and the first message after a break
+waits about half a minute. Typing the first letter starts the wake-up.
+
+```sh
+cd app && bun install
+bun run dev:server     # needs the variables listed in server/index.ts, e.g. in app/.env
+bun run dev            # http://localhost:5173, in a second terminal
+bun test && bun run check
+```
+
+`bitmap_face/express/modal_serve.py` says how to deploy the model. For the app,
+point a Railway service at this repository with the variable
+`RAILWAY_DOCKERFILE_PATH=app/Dockerfile` and the ones in `server/index.ts`.
+
 ## Layout
 
 ```
@@ -391,6 +417,7 @@ web/                        the control panel: vanilla JS, no dependencies
 bitmap_face/face32/         32 x 32 vocabulary, autoencoder, preview (see above)
 bitmap_face/express/        teaching labels, GoEmotions, text baseline, teacher prompt (see above)
                             ... and the face head: hosts, head, state cache, trainer, chat, Modal app
+app/                        the chat app: Bun server, Svelte page (see above)
 web/face32/                 the live face: JS decoder, player, demo page (see above)
 tests/                      the conversion is the instrument, so it is tested first
 data/runs/                  run records

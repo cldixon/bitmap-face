@@ -287,6 +287,11 @@ class HFHost:
         pad_id = self.tokenizer.pad_token_id
         self._pad_id = int(pad_id) if pad_id is not None else 0
 
+    def to(self, device: str) -> None:
+        """Move the model, for a host built before its GPU was there."""
+        self.device = torch.device(device)
+        self.model.to(self.device)
+
     def tokenize(self, text: str) -> Tokens:
         enc = self.tokenizer(text, add_special_tokens=False, return_offsets_mapping=True)
         return Tokens(
