@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Pick the better face</title>
+<meta name="claude:search" content="Two small black and white pixel faces speak the same line side by side, and the viewer picks the one that performs it better, or says they are about the same. Picks are saved and the next line plays. A blind A/B preference test for expressive face animation.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#000,#f4f4f4);--desk:light-dark(#ffd23f,#4a3a00);--hot:light-dark(#c8102e,#ff8a93);--ask:light-dark(#443600,#e8dca8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{min-height:100%}
+body{margin:0;background:var(--desk);color:var(--ink);font:17px/1.5 "Atkinson Hyperlegible",Verdana,sans-serif;overflow-x:clip}
+main{max-width:760px;margin:auto;padding:clamp(18px,3vw,36px) 16px 40px}
+h1,button{font-family:"Pixelify Sans",Geneva,Verdana,sans-serif;font-weight:600;line-height:1.05}
+h1{font-size:clamp(32px,6vw,46px);margin:0 0 14px}
+p{margin:0 0 6px}
+#ask{color:var(--ask)}
+#say{font-size:20px;min-height:4.6em;margin-bottom:12px}#say span{opacity:.42}#say span.on{opacity:1}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(10px,3vw,28px)}
+.win{background:#fff;border:2px solid #000;box-shadow:4px 4px 0 #000}
+canvas{display:block;width:100%;image-rendering:pixelated;padding:7%}
+button{min-height:48px;padding:10px 16px;font-size:18px;background:#fff;color:#000;border:2px solid #000;border-radius:9px;cursor:pointer}
+.win button{width:100%;border:0;border-top:2px solid #000;border-radius:0;min-height:56px;font-size:20px}
+@media(hover:hover){button:hover:enabled{background:#000;color:#fff}}
+button.hit{background:#000;color:#fff}
+button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 12px}
+#same{flex:1 1 180px}
+#note{min-height:3em}
+.bad{color:var(--hot);font-weight:700}
+</style></head><body><main>
+<h1>Which face says it better?</h1>
+<p id="ask">Loading the faces (2 MB)</p>
+<p id="say"></p>
+<div class="pair">
+<div class="win"><canvas id="c0" width="32" height="32" role="img" aria-label="Left face"></canvas><button id="b0" disabled>Left</button></div>
+<div class="win"><canvas id="c1" width="32" height="32" role="img" aria-label="Right face"></canvas><button id="b1" disabled>Right</button></div>
+</div>
+<div class="row"><button id="same" disabled>About the same</button><button id="again" disabled>Play again</button><button id="back" disabled>Undo</button></div>
+<p id="note" aria-live="polite"></p>
+<p>On a keyboard: left arrow, right arrow, down for about the same, space to play again. Stop whenever you like, because every pick is saved as you go.</p>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),FPS=15,scenes={},done=new Map(),past=[];
+let pairs=[],now=null,db=null,began=0,plays=0,opened=0,last=-1,busy=false,failed='';
+const raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const id=p=>p.join('_');
+const get=async u=>{const r=await fetch(u);if(!r.ok)throw Error(u+' '+r.status);return r.json()};
+const ready=s=>{if(typeof s.faces==='string'){s.faces=raw(s.faces);for(const k in s.clips)s.clips[k]=new Uint16Array(raw(s.clips[k]).buffer)}return s};
+const ctx=[0,1].map(i=>$('c'+i).getContext('2d')),img=ctx[0].createImageData(32,32);
+function face(i,s,f){const o=f*128;for(let p=0;p<1024;p++){const v=s.faces[o+(p>>3)]>>(7-p%8)&1?0:255,q=p*4;img.data[q]=img.data[q+1]=img.data[q+2]=v;img.data[q+3]=255}ctx[i].putImageData(img,0,0)}
+function note(){const n=done.size;$('note').className=failed?'bad':'';$('note').textContent=failed||(n?n+' of '+pairs.length+' picked. ':'')+(n<48?'The first 48 are one of each line.':'That is every line at least once. More picks make the result surer.')}
+const buttons=['b0','b1','same','again'];
+function enable(on){buttons.forEach(b=>$(b).disabled=!on);$('back').disabled=!past.length}
+function show(p){
+  now=null;enable(false);
+  if(!p){$('ask').textContent='';$('say').textContent='You have picked every pair. Thank you!';note();return}
+  const s=ready(scenes[p[0]]);
+    $('ask').textContent='You ask: '+s.ask;$('say').replaceChildren(...s.say.split(' ').flatMap(w=>{const e=document.createElement('span');e.textContent=w;return[e,' ']}));
+    ['b0','b1','same'].forEach(b=>$(b).classList.remove('hit'));
+    now={p,s,words:$('say').children,n:s.clips[p[1]].length};plays=1;last=-1;began=opened=performance.now();enable(true);note();
+}
+const next=but=>pairs.find(p=>p!==but&&!done.has(id(p)));
+function tick(t){
+  if(now){const f=Math.min(now.n-1,Math.max(0,Math.floor((t-began)/1000*FPS)));
+    if(f!==last){last=f;[1,2].forEach(k=>face(k-1,now.s,now.s.clips[now.p[k]][f]));
+      for(let i=0;i<now.words.length;i++)now.words[i].className=now.s.at[i]*FPS<=f?'on':''}
+    if((t-began)/1000*FPS>now.n+22){began=t;plays++}}
+  requestAnimationFrame(tick)}
+async function pick(w){
+  if(!now||busy)return;busy=true;const {p}=now;$({a:'b0',b:'b1',same:'same'}[w]).classList.add('hit');
+  const row={reply:p[0],a:p[1],b:p[2],pick:w,seconds:Math.round((performance.now()-opened)/100)/10,plays,at:new Date().toISOString()};
+  try{if(!db)throw Error('no db');await db.doc('picks/'+id(p)).set(row);failed='';done.set(id(p),w);past.push(p);await new Promise(r=>setTimeout(r,160));show(next())}
+  catch(e){failed='That pick was not saved. Check your connection and pick again.';$('b0').classList.remove('hit');$('b1').classList.remove('hit');$('same').classList.remove('hit');note()}
+  busy=false}
+async function undo(){
+  if(!past.length||busy)return;busy=true;const p=past[past.length-1];
+  try{await db.doc('picks/'+id(p)).delete();past.pop();done.delete(id(p));failed='';show(p)}
+  catch(e){failed='Undo did not go through. Try again.';note()}
+  busy=false}
+function again(){if(now){began=performance.now();last=-1;plays++}}
+$('b0').onclick=()=>pick('a');$('b1').onclick=()=>pick('b');$('same').onclick=()=>pick('same');$('again').onclick=again;$('back').onclick=undo;
+addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;const k={ArrowLeft:()=>pick('a'),ArrowRight:()=>pick('b'),ArrowDown:()=>pick('same'),' ':again}[e.key];if(k){e.preventDefault();document.activeElement?.blur?.();k()}});
+requestAnimationFrame(tick);
+(async()=>{
+  try{const [p,s]=await Promise.all([get('data/pairs.json'),get('data/scenes.json')]);pairs=p;s.forEach(x=>scenes[x.id]=x)}catch(e){failed='The faces did not load. Reload the page to try again.';note();return}
+  const wait=new Promise(r=>setTimeout(()=>r('late'),10000));
+  const load=(async()=>{db=await(window.claude?.use?.('db')??null);if(!db)return;let c=null,q=db.collection('picks').limit(1000);const s=await q.get();s.docs.forEach(d=>{const x=d.data();done.set([x.reply,x.a,x.b].join('_'),x.pick)})})().catch(()=>{});
+  await Promise.race([load,wait]);
+  if(!db)failed='Saving is not available in this view, so picks will not count.';
+  show(next());
+})();
+}
+</script></body></html>
