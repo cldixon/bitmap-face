@@ -5,7 +5,16 @@ torch = pytest.importorskip("torch")
 
 from bitmap_face.motion.knobs import MOVING
 from bitmap_face.motion.model import MotionConfig, MotionModel
-from bitmap_face.motion.mood import MOOD, Reader, ReaderConfig, felt, fit_reader, moods, strong
+from bitmap_face.motion.mood import (
+    MOOD,
+    Reader,
+    ReaderConfig,
+    felt,
+    fit_reader,
+    moods,
+    sooner,
+    strong,
+)
 from bitmap_face.motion.words import (
     LEAD,
     MINE,
@@ -170,3 +179,10 @@ def test_a_strong_feeling_takes_over_only_where_it_is_said():
     assert np.allclose(out[:70], 1)  # nothing before the angry sentence
     assert np.allclose(out[120, [0, 1, 2]], 2) and np.allclose(out[280, 0], -2)
     assert (out[:, MOOD.index("open")] == 1).all()
+
+
+def test_looking_further_ahead_stays_within_the_recording():
+    soon = np.array([0, 1, 2, 3, 0, 7, 8, 9])
+    far = sooner(soon, 2 / 15, [0, 4], [4, 4])
+    assert far.tolist() == [2, 3, 3, 3, 8, 9, 9, 9]
+    assert soon[0] == 0

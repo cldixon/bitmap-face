@@ -60,6 +60,7 @@ class ReaderConfig:
     width: int = 96
     dropout: float = 0.5
     moods: int = len(MOOD)
+    ahead: float = 0.0  # seconds further ahead than `words.LEAD` that `soon` looks
 
 
 class Reader(nn.Module):
@@ -113,6 +114,17 @@ class Reader(nn.Module):
         m = cls(ReaderConfig(**d["config"])).to(device)
         m.load_state_dict(d["state"])
         return m.eval(), d
+
+
+def sooner(soon: np.ndarray, ahead: float, start=(0,), length=None) -> np.ndarray:
+    """
+    The `soon` track of `words.heard`, looking `ahead` seconds further, within each segment.
+    A written reply is known before it is spoken, so a face can smile from its first word.
+    """
+    out = soon.copy()
+    for a, n in zip(start, [len(soon)] if length is None else length):
+        out[a : a + n] = soon[a + np.minimum(np.arange(n) + round(ahead * FPS), n - 1)]
+    return out
 
 
 def score(guess: np.ndarray, true: np.ndarray) -> np.ndarray:
@@ -169,6 +181,10 @@ def fit_reader(
     began = time.time()
     torch.manual_seed(seed)
     dev = states.device
+    config = config or ReaderConfig(words=states.shape[1])
+    if config.ahead:
+        far = sooner(tracks["soon"], config.ahead, tracks["start"], tracks["length"])
+        tracks = {**tracks, "soon": far}
     pick = np.random.default_rng(seed)
     cut = {}
     for held in (False, True):  # every segment, thinned to the reader's pace and padded
@@ -203,7 +219,7 @@ def fit_reader(
             now, soon = moved(now), moved(soon)
         return states[now], states[soon], who, talk
 
-    model = Reader(config or ReaderConfig(words=states.shape[1])).to(dev)
+    model = Reader(config).to(dev)
     some = states[rows[False][:: max(1, len(rows[False]) // 50000)].long()].float()
     model.center.copy_(some.mean(0))
     model.scale.copy_(some.std(0).clamp(min=1e-3))
