@@ -87,6 +87,11 @@ def act(model: MotionModel, start, talk, mood=None, generator=None, temperature=
     return seq[:, s:]
 
 
+def reread(model: MotionModel, start, talk, mood=None, generator=None):
+    """`act` for passages longer than the model's memory."""
+    return model.roll(start, talk, 1.0, generator, mood)
+
+
 def likelihood(net, slots, seq, talk, mood):
     """Log-probability of each clip's frames after the opening, (clips, frames)."""
     logits = net(seq[:, :-1], talk[:, 1:], seq[:, 1:], None if mood is None else mood[:, 1:])
@@ -165,7 +170,7 @@ def listen(bench, model, person, fresh, words: bool, clips=600, frames=450, take
                 g = torch.Generator(codes.device).manual_seed(1000 * take + i)
                 with torch.autocast(codes.device.type, dtype=torch.bfloat16):
                     made.append(
-                        act(
+                        (act if frames <= model.cfg.context else reread)(
                             model,
                             codes[i : i + 300, :OPENING],
                             talk[i : i + 300],
@@ -187,6 +192,19 @@ def listen(bench, model, person, fresh, words: bool, clips=600, frames=450, take
             out[f"{a}_minus_{b}_95"] = np.percentile(d, [2.5, 50, 97.5], axis=0).T.round(3).tolist()
     out["order"] = [*KNOBS, "head moves"]
     return out
+
+
+def job_strangers(bench, runs: Path, out: Path, names=("clean", "lab/nodrop", "lab/long")) -> dict:
+    """How finished models move, wordless, on people who appear nowhere in training."""
+    with np.load(out.parent / "people.npz") as z:
+        person, fresh = z["person"], z["fresh"]
+    result = {}
+    for name in names:
+        source = out.parent / name[4:] if name.startswith("lab/") else runs / name
+        model, _ = MotionModel.load(source / "motion.pt", bench.device)
+        result[name] = listen(bench, model, person, fresh, False, takes=2)
+        print(name, result[name], flush=True)
+    return result
 
 
 def job_selfplay(bench, runs: Path, out: Path, begin="long", words=True, minutes=8.0, pairs=16,
