@@ -41,7 +41,7 @@ def render(seed: int) -> bytes:
     image=gpu_image,
     gpu=GPU,
     cpu=2.0,
-    timeout=45 * 60,
+    timeout=27 * 60,
     max_containers=1,
     scaledown_window=2,
     retries=0,
@@ -57,7 +57,7 @@ def study(chunks: list[bytes], tests: bytes, configs: list[dict], minutes: float
     out = []
     for c in configs:
         c = dict(c)
-        calm, batch, lr = c.pop("calm", 0.05), c.pop("batch", 1024), c.pop("lr", 1.2e-3)
+        calm, batch, lr = c.pop("calm", 0.05), c.pop("batch", 768), c.pop("lr", 0.02)
         cfg = net.Config(**{**c, "levels": tuple(c.get("levels", net.Config.levels))})
         model, log = learn.train(
             cfg, data, minutes=minutes, tests=held, calm=calm, batch=batch, lr=lr,

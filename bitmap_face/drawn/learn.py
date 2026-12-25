@@ -20,6 +20,9 @@ from torch import Tensor
 
 from bitmap_face.drawn.net import Config, PictureTokenizer
 
+#: AdamW's rate, for the parameters Muon does not take, as a share of Muon's.
+REST = 0.06
+
 
 def unpack(p: Tensor) -> Tensor:
     """(..., 128) packed bytes -> (..., 32, 32) bits, on whatever device they are on."""
@@ -48,7 +51,7 @@ def vary(x: Tensor, slide: float = 0.35, mirror: float = 0.5, cut: float = 0.25)
 
 
 def train(
-    cfg: Config, data: np.ndarray, *, minutes: float, batch: int = 1024, lr: float = 1.2e-3,
+    cfg: Config, data: np.ndarray, *, minutes: float, batch: int = 768, lr: float = 0.02,
     calm: float = 0.05, tests: dict[str, np.ndarray] | None = None, say=print, seed: int = 0,
 ) -> tuple[PictureTokenizer, list[dict]]:  # fmt: skip
     """Runs for a fixed time, with the learning rate falling to nothing at the end of it."""
@@ -58,12 +61,16 @@ def train(
     pool = torch.from_numpy(data).to(dev)
     model = PictureTokenizer(cfg).to(dev)
     slow = copy.deepcopy(model).eval()
-    decay = [p for p in model.parameters() if p.ndim > 1]
-    rest = [p for p in model.parameters() if p.ndim <= 1]
-    opt = torch.optim.AdamW(
-        [{"params": decay, "weight_decay": 0.05}, {"params": rest, "weight_decay": 0.0}],
-        lr=lr, betas=(0.9, 0.98), fused=dev == "cuda",
-    )  # fmt: skip
+    # Muon learns the transformers' matrices from far fewer pictures than AdamW does.
+    inside = [
+        p for n, p in model.named_parameters() if p.ndim == 2 and n.startswith(("reader", "writer"))
+    ]
+    taken = {id(p) for p in inside}
+    rest = [p for p in model.parameters() if id(p) not in taken]
+    opts = [
+        torch.optim.Muon(inside, lr=lr, weight_decay=0.02),
+        torch.optim.AdamW(rest, lr=lr * REST, betas=(0.9, 0.98), weight_decay=0.0),
+    ]
 
     def loss_fn(x: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         z = model.encode(x.flatten(0, 1))
@@ -87,15 +94,18 @@ def train(
             spent = 0
         frac = min(1.0, spent / (minutes * 60))
         rate = lr * min(1.0, (spent + 1) / warm) * 0.5 * (1 + math.cos(math.pi * frac))
-        for g in opt.param_groups:
-            g["lr"] = max(rate, 1e-6)
+        for opt, part in zip(opts, (1.0, REST)):
+            for g in opt.param_groups:
+                g["lr"] = max(rate, 1e-5) * part
         x = vary(unpack(pool[torch.randint(len(pool), (batch // 2,), device=dev)]))
         with torch.autocast(dev, torch.bfloat16, enabled=dev == "cuda"):
             draw, still, _ = step_fn(x)
-        opt.zero_grad(set_to_none=True)
+        for opt in opts:
+            opt.zero_grad(set_to_none=True)
         (draw + calm * still).backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 40.0)
-        opt.step()
+        for opt in opts:
+            opt.step()
         step += 1
         with torch.no_grad():
             k = min(0.999, (step + 1) / (step + 10))
