@@ -4,7 +4,7 @@ export type Task = "compare" | "rate" | "name";
 
 /** To add a kind of question: a mode here, and how it looks in Annotate.svelte. */
 export const MODES = {
-  compare: { task: "compare", set: "train", title: "Compare two", about: "Two faces say the same line. Pick the better one." },
+  compare: { task: "compare", set: "train", title: "Compare two", about: "Two faces say the same line. Pick the better one. Tap a face to see it alone." },
   rate: { task: "rate", set: "train", title: "Rate one", about: "One face, one line. Say if it works, and what is off." },
   name: { task: "name", set: "train", title: "Name the feeling", about: "A face with no words. Say what it seems to feel." },
   test: { task: "compare", set: "test", title: "Test the models", about: "Compare two models on lines that are never trained on." },

@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Bitmap from "./Bitmap.svelte";
   import { type Loaded, SignedOut, nextItem, progress, saveAnswer, undoAnswer } from "./lib/api";
+  import { phraseAt, phrases } from "./lib/caption";
   import { MODES, type Answer, type Mode, type Progress, TAGS, VERDICTS } from "./lib/tasks";
 
   /** Stillness between two showings. */
@@ -24,9 +25,14 @@
   let noting = $state(false);
   let answerId = "";
 
-  // Playback. Both faces share one clock.
+  // Playback. Both faces share one clock. First the whole exchange is shown to be read, faces still.
   let frame = $state(0);
-  let playing = $state(!matchMedia("(prefers-reduced-motion: reduce)").matches);
+  let reading = $state(false);
+  /** The face being watched alone, for one showing. */
+  let solo = $state<number | null>(null);
+  /** What the rest of the page leaves for the faces, in pixels. */
+  const room = $state({ width: 0, height: 0 });
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let started = 0;
   let shown = 0;
   let plays = 1;
@@ -35,8 +41,14 @@
     totals ? (Object.keys(MODES) as Mode[]).map((id) => ({ id, ...MODES[id], ...totals![id] })) : [],
   );
   const task = $derived(mode && MODES[mode].task);
+  const faceSize = $derived(
+    Math.floor(Math.min(task === "compare" && solo === null ? room.width / 2 - 4 : room.width, room.height, 384)),
+  );
   const length = $derived(item ? Math.max(...item.frames.map((f) => f.length / 128)) : 0);
   const words = $derived(item?.words?.reply.split(" ") ?? []);
+  const starts = $derived(phrases(words));
+  const phrase = $derived(item?.words ? phraseAt(starts, item.words.said, frame / item.fps) : null);
+  const readingMs = $derived(Math.min(5000, Math.max(1200, 33 * (words.join(" ").length + (item?.words?.user.length ?? 0)))));
 
   function fail(e: unknown) {
     if (e instanceof SignedOut) onsignedout();
@@ -67,6 +79,8 @@
     plays = 1;
     started = shown;
     frame = 0;
+    solo = null;
+    reading = still || !!next?.words;
   }
 
   /** Fetches the question after this one while this one is being looked at. */
@@ -146,9 +160,10 @@
     }
   }
 
-  function replay() {
-    if (playing && item) plays++;
-    playing = true;
+  function play(alone: number | null = null) {
+    if (!reading) plays++;
+    reading = false;
+    solo = alone;
     started = performance.now();
     frame = 0;
   }
@@ -168,7 +183,7 @@
     const verdict =
       (task === "compare" && arrows[event.key as keyof typeof arrows]) || VERDICTS[task][Number(event.key) - 1];
     if (verdict) answer(verdict);
-    else if (event.key === " ") replay();
+    else if (event.key === " ") play();
     else if (event.key === "u") undo();
     else if (event.key === "m" && task === "rate") mark();
     else return;
@@ -179,19 +194,22 @@
     menu();
     let request = requestAnimationFrame(function tick(now) {
       request = requestAnimationFrame(tick);
-      if (!item || !playing) return;
-      const seconds = Math.max(0, now - started) / 1000;
-      if (seconds > length / item.fps + REST_S) {
-        started = now;
-        plays++;
-        frame = 0;
-      } else frame = Math.min(length - 1, Math.floor(seconds * item.fps));
+      if (!item) return;
+      const elapsed = Math.max(0, now - started);
+      if (reading) {
+        if (!still && elapsed > readingMs) play();
+      } else if (elapsed / 1000 > length / item.fps + REST_S) play();
+      else frame = Math.min(length - 1, Math.floor((elapsed / 1000) * item.fps));
     });
     return () => cancelAnimationFrame(request);
   });
 </script>
 
 <svelte:window onkeydown={key} />
+
+{#snippet noteButton()}
+  <button aria-expanded={noting} onclick={() => (noting = !noting)}>Note</button>
+{/snippet}
 
 <main>
   {#if !mode}
@@ -219,26 +237,40 @@
     </header>
 
     {#if item}
-      {#if item.words}
-        <p class="user">{item.words.user}</p>
-        <p class="reply">
-          {#each words as word, i}<span class={{ said: frame >= item.words.said[i]! * item.fps }}>{word}</span>{" "}{/each}
-        </p>
-      {:else}
-        <p class="reply said">What does this face seem to feel?</p>
-      {/if}
+      {#if !item.words}<p class="ask">What does this face seem to feel?</p>{/if}
 
-      {#if task === "compare"}
-        <div class="pair">
-          {#each item.frames as frames, i}
-            <button class="card" disabled={saving} onclick={() => answer(VERDICTS.compare[i]!)}>
+      <div class={["stage", { two: task === "compare" }]} bind:clientWidth={room.width} bind:clientHeight={room.height}>
+        {#each item.frames as frames, i}
+          {#if solo === null || solo === i}
+            <button
+              class={["face", { alone: solo === i, last: i === 1 }]}
+              style:width="{faceSize}px"
+              aria-label={task !== "compare" ? "Play again" : solo === i ? "Play both" : `Play the ${i ? "right" : "left"} face alone`}
+              onclick={() => play(task === "compare" && solo === null ? i : null)}
+            >
               <Bitmap {frames} at={frame} />
-              <span>{i ? "Right" : "Left"} is better</span>
             </button>
-          {/each}
-        </div>
-      {:else}
-        <div class="card alone"><Bitmap frames={item.frames[0]!} at={frame} /></div>
+          {/if}
+        {/each}
+      </div>
+
+      {#if item.words}
+        <button class="caption" onclick={() => play(solo)} aria-label="Play from the start">
+          <!-- Always there, so that the words keep one height while they play. -->
+          <span class={["whole", { hidden: !reading }]}>
+            <span class="user">{item.words.user}</span>
+            <strong>{item.words.reply}</strong>
+            {#if still}<span>Tap to play</span>{/if}
+          </span>
+          {#if !reading && phrase}
+            <span class="phrase">
+              {#each words.slice(...phrase) as word, i}<span
+                  class={{ said: frame >= item.words.said[phrase[0] + i]! * item.fps }}>{word}</span>{" "}{/each}
+            </span>
+          {:else if !reading}
+            <span class="user">{item.words.user}</span>
+          {/if}
+        </button>
       {/if}
 
       <div class="time" aria-hidden="true">
@@ -248,8 +280,13 @@
 
       {#if task === "compare"}
         <div class="row">
+          <button class="big" disabled={saving} onclick={() => answer("first")}>Left</button>
+          <button class="big" disabled={saving} onclick={() => answer("second")}>Right</button>
+        </div>
+        <div class="row">
           <button disabled={saving} onclick={() => answer("both")}>Both good</button>
           <button disabled={saving} onclick={() => answer("neither")}>Neither</button>
+          {@render noteButton()}
         </div>
       {:else if task === "rate"}
         <div class="chips" role="group" aria-label="What is off, if anything">
@@ -257,6 +294,7 @@
             <button aria-pressed={tags.includes(tag)} onclick={() => toggle(tag)}>{tag}</button>
           {/each}
           <button onclick={mark}>off right now{#if marks.length}{" "}({marks.length}){/if}</button>
+          {@render noteButton()}
         </div>
         <div class="row">
           {#each VERDICTS.rate as verdict}
@@ -268,13 +306,10 @@
           {#each VERDICTS.name as verdict}
             <button disabled={saving} onclick={() => answer(verdict)}>{verdict}</button>
           {/each}
+          {@render noteButton()}
         </div>
       {/if}
 
-      <div class="row">
-        <button onclick={replay}>{playing ? "Play again" : "Play"}</button>
-        <button aria-expanded={noting} onclick={() => (noting = !noting)}>Note</button>
-      </div>
       {#if noting}
         <input aria-label="Note" placeholder="Saved with your answer" maxlength="2000" bind:value={note} />
       {/if}
@@ -286,17 +321,19 @@
       <p>Loading…</p>
     {/if}
   {/if}
-  <p class="error" role="alert">{error}</p>
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
 </main>
 
 <style>
   main {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 0.6rem;
     max-width: 40rem;
+    /* One screen, whatever the phone: the faces take what the rest leaves. */
+    min-height: min(calc(100svh - var(--nav)), 52rem);
     margin: 0 auto;
-    padding: 0.5rem 1rem max(1rem, env(safe-area-inset-bottom));
+    padding: 0.5rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
   }
   p {
     margin: 0;
@@ -330,44 +367,68 @@
     gap: 0.5rem;
     font-size: 0.8rem;
   }
-  .user {
-    font-size: 0.9rem;
+  .ask {
+    font-weight: bold;
+    text-align: center;
+  }
+  .stage {
+    /* From nothing, not from the faces, which are sized to fit it. */
+    flex: 1 1 0;
+    display: flex;
+    align-items: end;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 9rem;
+  }
+  .stage.two {
+    justify-content: space-evenly;
+  }
+  .face {
+    min-height: 0;
+    padding: 0;
+    background: #fff;
+  }
+  /* Alone it grows upwards on its own side; the words below stay where they are. */
+  .two .alone {
+    margin-right: auto;
+  }
+  .two .alone.last {
+    margin: 0 0 0 auto;
+  }
+  .caption {
+    display: grid;
+    align-items: start;
+    min-height: 4.5rem;
+    padding: 0.25rem 0;
+    border: 0;
+    font-size: 0.8rem;
+    line-height: 1.3;
+    text-align: center;
+  }
+  .caption > * {
+    grid-area: 1 / 1;
+  }
+  .whole {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .hidden {
+    visibility: hidden;
+  }
+  .caption:active:enabled {
+    background: none;
+    color: inherit;
   }
   .user::before {
     content: "> ";
   }
-  /* Room for three lines, so the faces stay put from one question to the next. */
-  .reply {
-    min-height: 4.5em;
+  .phrase {
+    font-size: 1.35rem;
     font-weight: bold;
+    line-height: 1.4;
   }
-  .reply span:not(.said) {
-    opacity: 0.5;
-  }
-  .pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.75rem;
-  }
-  .card {
-    padding: 0;
-    border: 1px solid var(--ink);
-    background: #fff;
-    color: #000;
-  }
-  .card span {
-    display: block;
-    padding: 0.6rem 0.25rem;
-    border-top: 1px solid #000;
-  }
-  .card:active:enabled {
-    background: #000;
-    color: #fff;
-  }
-  /* Small enough that a phone shows the answers too. */
-  .alone {
-    width: clamp(10rem, 27svh, 20rem);
-    margin: 0 auto;
+  .phrase span:not(.said) {
+    opacity: 0.45;
   }
   .time {
     position: relative;
@@ -393,6 +454,7 @@
   }
   .row button {
     flex: 1;
+    padding: 0.5rem 0.25rem;
   }
   .row .big {
     min-height: 3.5rem;
@@ -416,6 +478,9 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 0.5rem;
+  }
+  .grid :global(button:last-child) {
+    grid-column: 1 / -1;
   }
   .grid button {
     padding: 0.5rem 0.1rem;
