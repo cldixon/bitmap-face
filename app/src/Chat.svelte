@@ -2,10 +2,14 @@
   import { onMount, tick } from "svelte";
   import type { FacePlayer } from "../../web/face32/player.js";
   import Face from "./Face.svelte";
-  import { type Message, SignedOut, reply, wake } from "./lib/api";
+  import Live from "./Live.svelte";
+  import { type End, type Message, SignedOut, act, reply, wake } from "./lib/api";
+  import { ASLEEP } from "./lib/asleep";
   import { loadPlayer } from "./lib/face";
+  import { Moving, records } from "./lib/moving";
+  import { VERSIONS, remember, remembered } from "./lib/versions";
 
-  /** Slower than the model writes, so each token's face can be seen. */
+  /** For a face with one expression a token. Slower than the model writes, so each token's face can be seen. */
   const MS_PER_TOKEN = 180;
   /** The model is let go two minutes after its last request (modal_serve.py). */
   const AWAKE_MS = 110_000;
@@ -14,7 +18,18 @@
 
   let { messages = $bindable(), onsignedout }: { messages: Message[]; onsignedout: () => void } = $props();
 
+  let version = $state.raw(remembered());
+  /** Two ways to have a face: knobs the page draws itself, or pictures sent as they are played. */
   let player = $state.raw<FacePlayer>();
+  const moving = new Moving();
+  moving.onwords = (text) => {
+    if (writing === null) return;
+    writing += text;
+    follow();
+  };
+  /** Ends the stream of the last reply, whose quiet frames may still be arriving. */
+  let stream: AbortController | undefined;
+
   let draft = $state("");
   let writing = $state<string | null>(null);
   let model = $state<"asleep" | "waking" | "awake">("asleep");
@@ -55,7 +70,8 @@
     if (model === "awake" && Date.now() - lastSeen < AWAKE_MS) return Promise.resolve();
     model = "waking";
     waking ??= wake()
-      .then(() => {
+      .then((opening) => {
+        if (!moving.ready) moving.settle(records(opening));
         seen();
         look(writing === null ? "neutral" : "thinking");
       })
@@ -82,6 +98,59 @@
     log.scrollTop = log.scrollHeight;
   }
 
+  /** A reply from a face with one expression a token. */
+  async function express(): Promise<End> {
+    look("thinking", 0.7);
+    let next = 0;
+    const tokens = reply(messages.slice(-REMEMBERED), version.id);
+    let step = await tokens.next();
+    for (; !step.done; step = await tokens.next()) {
+      const { text, frame } = step.value;
+      await new Promise((done) => setTimeout(done, next - performance.now()));
+      next = performance.now() + MS_PER_TOKEN;
+      writing += text;
+      player?.setKnobs(frame.knobs, { duration: MS_PER_TOKEN, holdGaze: true });
+      feeling = `${frame.label} ${Math.round(frame.p * 100)}%, intensity ${Math.round(frame.intensity * 100)}%`;
+      follow();
+    }
+    return step.value;
+  }
+
+  /** A reply from a face that moves. It is over when the last word has been shown. */
+  async function perform(): Promise<End> {
+    stream?.abort();
+    stream = new AbortController();
+    moving.stop();
+    const { signal } = stream;
+    const events = act(messages.slice(-REMEMBERED), version.id, moving.ask(), signal);
+    try {
+      for (let step = await events.next(); !step.done; step = await events.next()) {
+        if ("frames" in step.value) {
+          moving.add(step.value);
+          continue;
+        }
+        const spoken = moving.spoken();
+        calmDown(events, signal);
+        await spoken;
+        return step.value;
+      }
+      throw new Error("the reply was cut off");
+    } catch (e) {
+      moving.stop();
+      throw e;
+    }
+  }
+
+  /** The rest of a reply's stream: the face at rest, which nobody waits for. */
+  async function calmDown(events: ReturnType<typeof act>, signal: AbortSignal) {
+    try {
+      for await (const event of events) if ("frames" in event) moving.addQuiet(event);
+    } catch {
+      // Then it rests in what has come.
+    }
+    if (!signal.aborted) moving.stop();
+  }
+
   async function send(event: SubmitEvent) {
     event.preventDefault();
     const said = draft.trim();
@@ -94,22 +163,10 @@
     follow();
     try {
       await ensureAwake();
-      look("thinking", 0.7);
-      let next = 0;
-      const tokens = reply(messages.slice(-REMEMBERED));
-      let step = await tokens.next();
-      for (; !step.done; step = await tokens.next()) {
-        const { text, frame } = step.value;
-        await new Promise((done) => setTimeout(done, next - performance.now()));
-        next = performance.now() + MS_PER_TOKEN;
-        writing += text;
-        player?.setKnobs(frame.knobs, { duration: MS_PER_TOKEN, holdGaze: true });
-        feeling = `${frame.label} ${Math.round(frame.p * 100)}%, intensity ${Math.round(frame.intensity * 100)}%`;
-        follow();
-      }
+      const end = await (version.kind === "moving" ? perform() : express());
       if (!writing.trim()) throw new Error("the model said nothing");
       messages.push({ role: "assistant", content: writing });
-      if (step.value.cut) feeling = "stopped at the length limit; say “go on” for more";
+      if (end.cut) feeling = "stopped at the length limit; say “go on” for more";
       seen();
     } catch (e) {
       // Put the message back, so the next one still follows a reply and nothing is retyped.
@@ -121,6 +178,13 @@
     } finally {
       writing = null;
     }
+  }
+
+  function pick(id: string) {
+    version = VERSIONS.find((v) => v.id === id)!;
+    remember(version);
+    error = "";
+    feeling = "";
   }
 
   function clear() {
@@ -145,6 +209,7 @@
     viewport?.addEventListener("resize", fit);
     return () => {
       viewport?.removeEventListener("resize", fit);
+      stream?.abort();
       clearTimeout(dozing);
     };
   });
@@ -152,11 +217,27 @@
 
 <main style:height="calc({height} - var(--nav))">
   <div class="face" role="img" aria-label="The model's face">
-    {#if player}<Face {player} />{/if}
+    {#if version.kind === "moving"}
+      <Live {moving} still={model === "awake" ? undefined : ASLEEP} />
+    {:else if player}
+      <Face {player} />
+    {/if}
   </div>
   <p class={["status", { error }]} role="status">{status}</p>
 
+  <select
+    aria-label="Version of the face"
+    value={version.id}
+    onchange={(e) => pick(e.currentTarget.value)}
+    disabled={writing !== null}
+  >
+    {#each VERSIONS.toReversed() as v}
+      <option value={v.id}>{v.name}</option>
+    {/each}
+  </select>
+
   <div class="log" bind:this={log} role="log" aria-label="Conversation">
+    {#if !messages.length}<p class="about">{version.about}</p>{/if}
     {#each messages as message}
       <p class={message.role}>{message.content}</p>
     {/each}
@@ -205,6 +286,15 @@
   }
   .error {
     font-weight: bold;
+  }
+  select {
+    align-self: center;
+    max-width: 100%;
+    margin-bottom: 0.75rem;
+  }
+  .about {
+    text-align: center;
+    font-size: 0.8rem;
   }
   .log {
     flex: 1;

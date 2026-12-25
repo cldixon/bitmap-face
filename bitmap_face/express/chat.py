@@ -28,11 +28,16 @@ from collections.abc import Callable, Iterator, Sequence
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+import torch
 
 from bitmap_face.express import cache, demo
 from bitmap_face.express.head import FaceHead, FaceStream, load_head
 from bitmap_face.express.host import HFHost, make_host
+
+if TYPE_CHECKING:
+    from bitmap_face.express.perform import Performer
 
 ROOT = cache.data.ROOT
 PORT = 4401
@@ -78,8 +83,21 @@ class Chat:
         arrives with the token that completes it.
         """
         reduce = tuple(self.meta["reduce"]) if self.meta.get("reduce") else None
-        prompt = self.host.chat_ids([{"role": "system", "content": system}, *messages])
         stream = FaceStream(self.head)
+        for piece, states in self.write(messages, system, max_new_tokens, temperature, seed):
+            frame, _ = demo.next_frame(stream, cache.reduced(states, reduce))
+            yield piece, frame
+
+    def write(
+        self,
+        messages: Sequence[dict[str, str]],
+        system: str = SYSTEM,
+        max_new_tokens: int = MAX_NEW_TOKENS,
+        temperature: float = 0.7,
+        seed: int | None = None,
+    ) -> Iterator[tuple[str, torch.Tensor]]:
+        """`(piece, states)` for each token of a reply; the states are what the head reads."""
+        prompt = self.host.chat_ids([{"role": "system", "content": system}, *messages])
         ids: list[int] = []
         done = ""
         for token, states in self.host.generate(
@@ -93,8 +111,42 @@ class Chat:
             text = self.host.tokenizer.decode(ids, skip_special_tokens=True)
             piece = "" if text.endswith("\ufffd") else text[len(done) :]
             done += piece
-            frame, _ = demo.next_frame(stream, cache.reduced(states, reduce))
-            yield piece, frame
+            yield piece, states
+
+    def act(
+        self,
+        performer: Performer,
+        version: str,
+        messages: Sequence[dict[str, str]],
+        past: bytes | None = None,
+        limit: int = MAX_NEW_TOKENS,
+    ) -> Iterator[dict]:
+        """
+        What `events` streams, for a face that moves: {frames, words} as `Performer.perform`
+        makes them, {done} once the reply has been spoken, then frames of the face at rest.
+        """
+        started, n = time.time(), 0
+
+        def written() -> Iterator[str]:
+            nonlocal n
+            for piece, _ in self.write(messages, max_new_tokens=limit):
+                n += 1
+                yield piece
+
+        def end() -> dict:
+            seconds = round(time.time() - started, 2)
+            return {"done": True, "tokens": n, "seconds": seconds, "cut": n >= limit}
+
+        spoken = False
+        try:
+            for event in performer.perform(version, self.host, messages, written(), past):
+                spoken = spoken or "spoken" in event
+                yield end() if "spoken" in event else event
+        except Exception as e:
+            yield {"error": f"{type(e).__name__}: {e}"}
+            raise
+        if not spoken:  # it wrote nothing
+            yield end()
 
     def track(
         self, message: str, *, note: str = "", ms_per_token: int = 220, **kwargs: Any

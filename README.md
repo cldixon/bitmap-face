@@ -388,8 +388,25 @@ the face decoder and player in `web/face32/`.
 
 ```
 phone  --password-->  app/server (Bun, on Railway)  --Modal key-->  modal_serve.py (T4)
-       <--each token's text and 26 knobs, streamed back through both--
+       <--text and a face for each moment of it, streamed back through both--
 ```
+
+The page offers every version of the face, listed in `bitmap_face/express/versions.json`:
+
+| Version | What it is |
+| --- | --- |
+| Face 1 · Labels | The head above, trained on emotion labels. A set of knobs per token |
+| Face 2 · Words | A motion model trained on recordings of people, and a small network that reads its mood out of Qwen's states |
+| Face 3 · Performers | The same, with moods learned from acted scenes too |
+| Face 3.1 · Steadier | Face 3 with a motion model trained not to flicker |
+| Face 3.2 · Looks ahead | Face 3.1, reading 4.5 seconds ahead in its reply instead of 1.5 |
+
+Faces 2 and up move by themselves: they blink, glance and turn their heads while they
+speak and after. `perform.py` lays the reply out in time as speech and draws 15 pictures
+a second as it is written, about two seconds behind Qwen at the start. Their models are
+in `bitmap_face/motion/` (what moves) and `bitmap_face/wide/` (what draws). The
+checkpoints learned from recordings under CC BY-NC 4.0, so they are on the Modal volume
+and not here.
 
 The model runs live for every message. Its GPU sleeps two minutes after the last
 one, so an idle app costs nothing on Modal and the first message after a break
@@ -446,6 +463,8 @@ web/                        the control panel: vanilla JS, no dependencies
 bitmap_face/face32/         32 x 32 vocabulary, autoencoder, preview (see above)
 bitmap_face/express/        teaching labels, GoEmotions, text baseline, teacher prompt (see above)
                             ... and the face head: hosts, head, state cache, trainer, chat, Modal app
+bitmap_face/motion/         faces that move: the model, and moods read from words (see The chat app)
+bitmap_face/wide/           the pictures they are made of: a wide space of faces and its tokenizer
 app/                        the chat app: Bun server, Svelte page (see above)
 bitmap_face/annotations.py  sends it performances to annotate, fetches the answers
 web/face32/                 the live face: JS decoder, player, demo page (see above)
