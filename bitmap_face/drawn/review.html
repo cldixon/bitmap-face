@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Richer face space</title>
+<meta name="claude:search" content="A page for judging a second face tokenizer: a moving wall of about four hundred original 1-bit, 32 by 32 pixel faces and props by theme, and a test where drawings the model never studied are rebuilt from 32 small codes next to the earlier version. Black pixel faces on a yellow stage.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600&family=Figtree:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#151310);--ink:light-dark(#141210,#f4efe4);--soft:light-dark(#5d574c,#b5ad9d);--line:light-dark(#d9d3c6,#3b362d);--sun:#ffcd1f;--red:#e2231a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Pixelify Sans",Figtree,sans-serif;font-weight:600;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(26px,3.4vw,34px)}
+p{margin:0;max-width:66ch}
+section{padding:clamp(28px,4.5vw,56px) max(5vw,16px)}
+section>*{max-width:1180px;margin-inline:auto}
+.sun{background:var(--sun);color:#141210}
+.stack>*+*{margin-top:18px}
+canvas{image-rendering:pixelated;background:#fff;display:block;width:100%;aspect-ratio:1}
+#wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px}
+#wall canvas{border:2px solid #141210;border-radius:7px}
+#wall span{display:block;font-size:13px;line-height:1.2;margin-top:4px;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 16px Figtree,system-ui,sans-serif;min-height:44px;padding:8px 14px;border:2px solid currentColor;border-radius:9px;background:transparent;color:inherit;cursor:pointer}
+button:hover{background:#0000001a}
+button[aria-pressed=true]{background:#141210;color:#fff;border-color:#141210}
+.plain button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+#exam{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:24px 28px}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.trio b{grid-column:1/-1}.trio canvas{border:1px solid var(--line)}
+.trio span{font-size:14px;line-height:1.3;color:var(--soft)}
+.bars{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:6px 16px;align-items:center}
+.bars h3{grid-column:1/-1;font-size:16px;margin:14px 0 0}
+.bars i{display:block;height:20px;background:var(--ink);border-radius:3px}.bars .us i{background:var(--red)}
+.bars div{display:flex;align-items:center;gap:8px}.bars div span{flex:none;font-weight:600}
+ul{margin:0;padding-left:1.2em;max-width:70ch}li+li{margin-top:8px}
+@media(max-width:640px){#wall{grid-template-columns:repeat(4,1fr)}.bars{grid-template-columns:minmax(0,1fr);gap:4px}}
+</style></head><body>
+<section class="sun"><div class="stack">
+<h1 id="title">Hundreds of new faces to learn from</h1>
+<p id="lead">Each picture is one moment of a drawing recipe that can blink, talk, turn and change its own details. All are original designs, drawn and then criticised by separate agents.</p>
+<div class="row" id="themes"></div>
+<div id="wall"></div>
+</div></section>
+
+<section class="plain"><div class="stack">
+<h2>The exam: drawings it never studied</h2>
+<p id="exam-text">Left is the original, middle is the new version after squeezing the picture into 32 codes, right is the current version. Wrong pixels are red.</p>
+<div class="row" id="groups"></div>
+<div id="exam"></div>
+</div></section>
+
+<section><div class="stack">
+<h2>Wrong pixels per picture</h2>
+<p>Out of 1,024. The last bar in each group shows what you would get by picking the closest of 10,000 pictures it did study, so it is the score for copying.</p>
+<div class="bars" id="bars"></div>
+</div></section>
+
+<section class="sun"><div class="stack">
+<h2>What switching would take</h2>
+<ul id="switch">
+<li>The motion model and the mood model both speak the current 15 codes. They would need retraining on the new 32. The recorded motion can be converted by redrawing it and reading the pictures.</li>
+<li>The browser needs a new decoder. This one is a larger, general picture model, and it has not been ported or timed there yet.</li>
+<li>The current version can swap one part, such as a hat, by swapping its codes. The new codes have no such labels, so choosing a prop has to be learned by the model that writes the codes.</li>
+<li>Until then nothing changes: the new version is saved beside the current one.</li>
+</ul>
+</div></section>
+
+<script>{
+const $=i=>document.getElementById(i),still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const open=s=>{const b=Uint8Array.from(atob(s),c=>c.charCodeAt(0)),n=b.length/128;return Array.from({length:n},(_,f)=>{const p=new Uint8Array(1024);for(let i=0;i<1024;i++)p[i]=b[f*128+(i>>3)]>>(7-(i&7))&1;return p})};
+const paint=(c,b,t)=>{const x=c.getContext('2d'),d=x.createImageData(32,32);for(let i=0;i<1024;i++){const p=t&&t[i]!==b[i]?(b[i]?[226,35,26]:[255,170,163]):b[i]?[20,18,16]:[255,255,255];d.data.set([...p,255],i*4)}x.putImageData(d,0,0)};
+const el=(t,s)=>{const e=document.createElement(t);if(s!=null)e.textContent=s;return e};
+let live=[];
+const film=(frames,truth)=>{const c=el('canvas');c.width=c.height=32;paint(c,frames[0],truth&&truth[0]);const a={c,frames,truth,at:0,on:false};c._a=a;live.push(a);seen.observe(c);return c};
+const seen=new IntersectionObserver(es=>{for(const e of es)e.target._a.on=e.isIntersecting});
+const tick=()=>{for(const a of live)if(a.on&&a.frames.length>1){a.at=(a.at+1)%a.frames.length;paint(a.c,a.frames[a.at],a.truth&&a.truth[a.at])}};
+if(!still)setInterval(tick,1000/12);
+const drop=box=>{live=live.filter(a=>{if(box.contains(a.c)){seen.unobserve(a.c);return false}return true});box.replaceChildren()};
+const tabs=(box,items,go)=>{for(const [k,n] of items){const b=el('button',n);b.onclick=()=>{for(const x of box.children)x.setAttribute('aria-pressed',x===b);go(k)};box.append(b)}box.firstChild.click()};
+fetch('review.json').then(r=>r.json()).then(R=>{
+ const themes=[...new Set(R.wall.map(w=>w.theme))].sort();
+ $('title').textContent=R.wall.length+' new faces and props to learn from';
+ const step=Math.ceil(R.wall.length/48);
+ tabs($('themes'),[['','a mix'],...themes.map(t=>[t,t])],t=>{drop($('wall'));
+  for(const w of t?R.wall.filter(w=>w.theme===t):R.wall.filter((_,i)=>i%step===0)){const d=el('div');d.append(film(open(w.clip)),el('span',w.name));$('wall').append(d)}});
+ const n=g=>R.exam.filter(e=>e.group===g).length;
+ tabs($('groups'),[['drawings',n('drawings')+' new drawings'],['pastimes',n('pastimes')+' from a theme it never saw'],['earlier',n('earlier')+' earlier hand drawings']],g=>{drop($('exam'));
+  for(const e of R.exam.filter(e=>e.group===g)){const d=el('div'),t=open(e.true);d.className='trio';
+   d.append(el('b',e.name),film(t),film(open(e.new),t),film(open(e.old),t),el('span','original'),el('span','new: '+e.wrong[0]+' wrong'),el('span','current: '+e.wrong[1]+' wrong'));$('exam').append(d)}});
+ const M=R.metrics,S=M.stills,near=M.closest_of_10000_known_pictures,rows=[['known_drawings_new_faces','Studied recipes, fresh pictures'],['new_drawings','New drawings'],['new_theme','A theme it never saw'],['sixteen_old_drawings','Earlier hand drawings'],['procedural','Ordinary new faces'],['keyframes','Named expressions']];
+ const top=Math.max(...rows.flatMap(([k])=>[S.every_frame[k].mean,S.old[k].mean,near[k]]));
+ const bar=(n,v,us)=>{const s=el('span',n),d=el('div'),i=el('i');if(us)d.className='us';i.style.width=v/top*80+'%';d.append(i,el('span',Math.round(v)));$('bars').append(s,d)};
+ for(const [k,n] of rows){$('bars').append(el('h3',n));bar('new version',S.every_frame[k].mean,1);bar('current version',S.old[k].mean);if(near[k])bar('closest studied picture',near[k])}
+}).catch(e=>{$('lead').textContent='The pictures did not load. '+e.message});
+}</script></body></html>

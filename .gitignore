@@ -15,3 +15,4 @@ app/dist
 
 # 60 MB; kept with the project's files
 data/wide/tokenizer.pt
+data/drawn/tokenizer.pt
