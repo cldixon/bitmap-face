@@ -87,3 +87,31 @@ def test_a_character_keeps_its_looks():
     out = m.roll(start, torch.zeros(4, 20, dtype=torch.long))
     assert (out[..., [0, 4]] == start[:, -1:, [0, 4]]).all()
     assert not (out[..., 1:4] == start[:, -1:, 1:4]).all()
+
+
+def test_remembering_reads_the_same_as_rereading():
+    from bitmap_face.motion.selfplay import Memory
+
+    torch.manual_seed(0)
+    m = MotionModel(MotionConfig(**{**vars(SMALL), "moods": 3})).eval()
+    torch.nn.init.normal_(m.mood_in.weight)
+    a, talk = torch.randint(0, 8, (2, 9, 5)), torch.randint(0, 2, (2, 9))
+    mood = torch.randn(2, 9, 3)
+    memory = Memory(m)
+    got = [memory.read(a[:, :6], talk[:, :6], mood[:, :6])]
+    got += [memory.read(a[:, i : i + 1], talk[:, i : i + 1], mood[:, i : i + 1]) for i in (6, 7, 8)]
+    whole = m.read(a, talk, mood)
+    assert torch.allclose(torch.stack(got, 1), whole[:, 5:], atol=1e-5)
+
+
+def test_quick_acting_lines_up_words_with_frames():
+    from bitmap_face.motion.selfplay import act
+
+    torch.manual_seed(0)
+    m = MotionModel(MotionConfig(**{**vars(SMALL), "moods": 3})).eval()
+    torch.nn.init.normal_(m.mood_in.weight)
+    torch.nn.init.normal_(m.heads)
+    start, talk = torch.randint(0, 8, (2, 4, 5)), torch.randint(0, 2, (2, 12))
+    mood = torch.randn(2, 12, 3)
+    made = act(m, start, talk, mood, temperature=1e-4)
+    assert torch.equal(made, m.roll(start, talk, 0, mood=mood))

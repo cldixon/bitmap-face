@@ -291,7 +291,10 @@ def run(job: str, data: Path, meaning: Path, runs: Path, out: Path, args: dict) 
     began = time.time()
     torch.set_float32_matmul_precision("high")
     bench = Bench.load(data, meaning)
-    result = globals()[f"job_{job}"](bench, runs, out, **args)
+    from bitmap_face.motion import selfplay
+
+    jobs = {**globals(), **vars(selfplay)}
+    result = jobs[f"job_{job}"](bench, runs, out, **args)
     result = {"job": job, "args": args, "seconds": round(time.time() - began), **result}
     (out / f"{job}.json").write_text(json.dumps(result, indent=1))
     return result
