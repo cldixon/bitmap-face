@@ -6,7 +6,8 @@ The pairs a person picks between, as files for page/index.html.
 
 `scenes.json` holds each reply's faces and every version's clip of it. A clip is called by a
 hash of its pictures; which version made it is only in `names`, which stays off the page.
-`pairs.json` goes through all replies once before showing any reply again.
+`pairs.json` goes through all replies once before showing any reply again, and starts with
+the first two versions named.
 """
 
 from __future__ import annotations
@@ -61,7 +62,8 @@ def main() -> None:
         scenes.append({"id": r["id"], **scene})
         two = list(itertools.combinations(a.versions, 2))
         mine = []
-        for x, y in two[i % len(two) :] + two[: i % len(two)]:
+        turn = i % max(len(two) - 1, 1)
+        for x, y in two[:1] + two[1:][turn:] + two[1:][:turn]:
             side = [r["id"], *sorted((ids[x], ids[y]))]  # hashes, so as good as a coin toss
             if ids[x] != ids[y] and side not in mine:
                 mine.append(side)
