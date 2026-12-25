@@ -39,29 +39,29 @@ ul{margin:0;padding-left:1.2em;max-width:70ch}li+li{margin-top:8px}
 </style></head><body>
 <section class="sun"><div class="stack">
 <h1 id="title">Hundreds of new faces to learn from</h1>
-<p id="lead">Each picture is one moment of a drawing recipe that can blink, talk, turn and change its own details. All are original designs, drawn and then criticised by separate agents.</p>
+<p id="lead">Each picture is one moment of a drawing recipe that can blink, talk, turn and change its own details. All were drawn for this project by agents told to invent their own designs, and then criticised by other agents. The model studied 331 of them; 77 were kept back for the exam below.</p>
 <div class="row" id="themes"></div>
 <div id="wall"></div>
 </div></section>
 
 <section class="plain"><div class="stack">
 <h2>The exam: drawings it never studied</h2>
-<p id="exam-text">Left is the original, middle is the new version after squeezing the picture into 32 codes, right is the current version. Wrong pixels are red.</p>
+<p id="exam-text">Left is the original, middle is the new version after squeezing the picture into 32 codes, right is the current version. Wrong pixels are red. The face itself comes back well. A prop of a kind it has never met comes back as a rough shape, and small detail such as playing-card marks or a light bulb is still lost.</p>
 <div class="row" id="groups"></div>
 <div id="exam"></div>
 </div></section>
 
 <section><div class="stack">
 <h2>Wrong pixels per picture</h2>
-<p>Out of 1,024. The last bar in each group shows what you would get by picking the closest of 10,000 pictures it did study, so it is the score for copying.</p>
+<p>Out of 1,024. The third bar shows what you would get by picking the closest of 10,000 pictures made from the recipes it studied, so it is the score for copying.</p>
 <div class="bars" id="bars"></div>
 </div></section>
 
 <section class="sun"><div class="stack">
 <h2>What switching would take</h2>
 <ul id="switch">
-<li>The motion model and the mood model both speak the current 15 codes. They would need retraining on the new 32. The recorded motion can be converted by redrawing it and reading the pictures.</li>
-<li>The browser needs a new decoder. This one is a larger, general picture model, and it has not been ported or timed there yet.</li>
+<li>The motion model and the mood model both speak the current 15 codes. They would need retraining on the new 32. The recorded motion can be converted by drawing it and reading the pictures. On 20 minutes of recordings kept out of training, that gave 1.6 wrong pixels a frame, kept all 647 blinks, and never changed a code while the picture stood still.</li>
+<li>The browser needs a new decoder. This one is a larger, general picture model. It draws a face in 13 milliseconds on one processor core here, so real time looks possible, but it has not been ported to the browser yet.</li>
 <li>The current version can swap one part, such as a hat, by swapping its codes. The new codes have no such labels, so choosing a prop has to be learned by the model that writes the codes.</li>
 <li>Until then nothing changes: the new version is saved beside the current one.</li>
 </ul>
@@ -92,6 +92,6 @@ fetch('review.json').then(r=>r.json()).then(R=>{
  const M=R.metrics,S=M.stills,near=M.closest_of_10000_known_pictures,rows=[['known_drawings_new_faces','Studied recipes, fresh pictures'],['new_drawings','New drawings'],['new_theme','A theme it never saw'],['sixteen_old_drawings','Earlier hand drawings'],['procedural','Ordinary new faces'],['keyframes','Named expressions']];
  const top=Math.max(...rows.flatMap(([k])=>[S.every_frame[k].mean,S.old[k].mean,near[k]]));
  const bar=(n,v,us)=>{const s=el('span',n),d=el('div'),i=el('i');if(us)d.className='us';i.style.width=v/top*80+'%';d.append(i,el('span',Math.round(v)));$('bars').append(s,d)};
- for(const [k,n] of rows){$('bars').append(el('h3',n));bar('new version',S.every_frame[k].mean,1);bar('current version',S.old[k].mean);if(near[k])bar('closest studied picture',near[k])}
+ for(const [k,n] of rows){$('bars').append(el('h3',n));bar('new version',S.every_frame[k].mean,1);bar('current version',S.old[k].mean);if(near[k]&&k!=='procedural')bar('closest studied picture',near[k])}
 }).catch(e=>{$('lead').textContent='The pictures did not load. '+e.message});
 }</script></body></html>

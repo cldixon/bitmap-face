@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from bitmap_face.directed.drawings import DRAWINGS as SIXTEEN
-from bitmap_face.drawn import kit, mixture, net
+from bitmap_face.drawn import kit, net
 from bitmap_face.drawn.evaluate import new_codes, old_codes
 from bitmap_face.wide.motion import CLIPS, FPS
 from bitmap_face.wide.space import BASE

@@ -491,3 +491,35 @@ hand-made drawings, where picking the closest existing face scores 90.
 Motion that starts as knobs skips the encoder (`wide/tokens.py`). On 40 half-minute clips
 of tracked people, faces come back 1.9 pixels off on average (half of the frames are exact),
 and 639 of 647 blinks survive.
+
+## A richer face space
+
+`bitmap_face/drawn` is a second tokenizer, saved beside the first. It learns from pictures
+alone: nothing in it knows what a mouth is. A picture becomes 32 codes of 256.
+
+Its study material is a mixture: the procedural faces of `wide`, and 408 drawn recipes in
+`drawn/themes` (hands, hats, hair, creatures, styles ...). A recipe is a small function
+that draws on any face, varies with its dice, and follows the expression, so it gives
+clips as well as stills. 77 recipes, one whole theme among them, are never studied; the
+split is made from their names (`kit.held_out`).
+
+```sh
+python -m bitmap_face.drawn.sheet headwear --out sheet.png       # look at a theme, and check it
+modal run bitmap_face/drawn/modal_app.py::full --out data/drawn/tokenizer.pt     # A100, about $1
+python -m bitmap_face.drawn.evaluate data/drawn/tokenizer.pt --old data/wide/tokenizer.pt
+python -m bitmap_face.drawn.convert data/drawn/tokenizer.pt motion.npz           # recorded motion
+```
+
+Wrong pixels out of 1,024 on things not studied, new version and old:
+
+| | drawn | wide |
+|---|---|---|
+| new drawings of a known theme | 60 | 195 |
+| a theme never seen | 82 | 267 |
+| the 16 older hand-made drawings | 32 | 115 |
+| ordinary new faces | 14 | 27 |
+
+On 40 half-minute clips of tracked people, frames come back 1.6 pixels off on average and
+all 647 blinks survive. Codes have no labels here: parts cannot be swapped by swapping
+codes. Anything that speaks the fifteen `wide` codes has to be retrained to use these.
+The checkpoint (30 MB) is not in git; `data/drawn/metrics.json` holds its scores.

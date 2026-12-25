@@ -5,8 +5,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from bitmap_face.drawn import kit, learn, mixture, net, sheet  # noqa: E402
-from bitmap_face.wide.space import BASE  # noqa: E402
+from bitmap_face.drawn import kit, learn, mixture, net, sheet
+from bitmap_face.wide.space import BASE
 
 DRAWINGS = kit.load()
 

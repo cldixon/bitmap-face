@@ -68,7 +68,7 @@ def problems(d: kit.Drawing) -> list[str]:
         out.append(f"only {len(seen)} different pictures of the plain face in 24 seeds")
     still = kit.render(d, BASE, 1)
     faces = {kit.render(d, BASE.with_(**k), 1).tobytes() for k in (
-        dict(curve=0.9, open=0.6), dict(curve=-0.9), dict(open_l=0.0, open_r=0.0), dict(at_x=0.6, head_w=0.5),
+        {"curve": 0.9, "open": 0.6}, {"curve": -0.9}, {"open_l": 0.0, "open_r": 0.0}, {"at_x": 0.6, "head_w": 0.5},
     )} - {still.tobytes()}  # fmt: skip
     if not faces:
         out.append("ignores the expression and the pose")

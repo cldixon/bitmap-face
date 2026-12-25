@@ -1,0 +1,144 @@
+{
+ "bits": 256.0,
+ "stills": {
+  "every_frame": {
+   "known_drawings_new_faces": {
+    "mean": 46.19,
+    "median": 42.0,
+    "within_10": 0.057
+   },
+   "new_drawings": {
+    "mean": 59.97,
+    "median": 55.0,
+    "within_10": 0.031
+   },
+   "new_theme": {
+    "mean": 81.84,
+    "median": 80.0,
+    "within_10": 0.0
+   },
+   "sixteen_old_drawings": {
+    "mean": 32.31,
+    "median": 23.5,
+    "within_10": 0.375
+   },
+   "procedural": {
+    "mean": 13.58,
+    "median": 9.0,
+    "within_10": 0.545
+   },
+   "keyframes": {
+    "mean": 1.32,
+    "median": 1.0,
+    "within_10": 0.989
+   }
+  },
+  "old": {
+   "known_drawings_new_faces": {
+    "mean": 196.33,
+    "median": 186.5,
+    "within_10": 0.0
+   },
+   "new_drawings": {
+    "mean": 195.41,
+    "median": 188.0,
+    "within_10": 0.0
+   },
+   "new_theme": {
+    "mean": 267.04,
+    "median": 265.0,
+    "within_10": 0.0
+   },
+   "sixteen_old_drawings": {
+    "mean": 115.38,
+    "median": 91.5,
+    "within_10": 0.0
+   },
+   "procedural": {
+    "mean": 26.89,
+    "median": 17.0,
+    "within_10": 0.397
+   },
+   "keyframes": {
+    "mean": 13.91,
+    "median": 12.0,
+    "within_10": 0.484
+   }
+  }
+ },
+ "closest_of_10000_known_pictures": {
+  "known_drawings_new_faces": 151.27,
+  "new_drawings": 173.9,
+  "new_theme": 200.87,
+  "sixteen_old_drawings": 93.5,
+  "procedural": 117.36,
+  "keyframes": 0.0
+ },
+ "clips": {
+  "every_frame": {
+   "procedural": {
+    "wrong": 13.75,
+    "flicker": 58.1,
+    "true_flicker": 57.4
+   },
+   "known_drawings": {
+    "wrong": 48.0,
+    "flicker": 49.2,
+    "true_flicker": 42.7
+   },
+   "held_out_drawings": {
+    "wrong": 71.54,
+    "flicker": 75.0,
+    "true_flicker": 50.4
+   }
+  },
+  "steady": {
+   "procedural": {
+    "wrong": 15.65,
+    "flicker": 52.1,
+    "true_flicker": 57.4
+   },
+   "known_drawings": {
+    "wrong": 50.88,
+    "flicker": 36.4,
+    "true_flicker": 42.7
+   },
+   "held_out_drawings": {
+    "wrong": 73.66,
+    "flicker": 48.5,
+    "true_flicker": 50.4
+   }
+  },
+  "old": {
+   "procedural": {
+    "wrong": 30.23,
+    "flicker": 60.2,
+    "true_flicker": 57.4
+   },
+   "known_drawings": {
+    "wrong": 193.11,
+    "flicker": 106.6,
+    "true_flicker": 42.7
+   },
+   "held_out_drawings": {
+    "wrong": 218.63,
+    "flicker": 170.5,
+    "true_flicker": 50.4
+   }
+  }
+ },
+ "codes": {
+  "procedural": {
+   "codes_changed_when_moving": 8.96,
+   "codes_changed_when_still": 0.0
+  },
+  "known_drawings": {
+   "codes_changed_when_moving": 5.57,
+   "codes_changed_when_still": 0.0
+  },
+  "held_out_drawings": {
+   "codes_changed_when_moving": 5.06,
+   "codes_changed_when_still": 0.0
+  }
+ }
+}
