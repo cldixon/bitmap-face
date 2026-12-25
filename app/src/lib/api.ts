@@ -1,4 +1,5 @@
 /** The app's own server. It holds the password and the model's key; see server/index.ts. */
+import type { Answer, Item, Mode, Progress } from "./tasks.ts";
 
 export type Message = { role: "user" | "assistant"; content: string };
 
@@ -18,12 +19,15 @@ type StreamEvent = Token | End | { error: string };
 
 export class SignedOut extends Error {}
 
-async function post(path: string, body: unknown = {}): Promise<Response> {
-  const response = await fetch(path, {
+const post = (path: string, body: unknown = {}) =>
+  send(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(path, init);
   if (response.ok) return response;
   const said = await response.json().catch(() => null);
   const message = said?.error ?? `the server said ${response.status}`;
@@ -52,6 +56,28 @@ export async function* reply(messages: Message[]): AsyncGenerator<Token, End> {
     yield event;
   }
   throw new Error("the reply was cut off");
+}
+
+/** A question with its clips' frames, 128 bytes each. */
+export type Loaded = Item & { frames: Uint8Array[] };
+
+export const progress = async (): Promise<Record<Mode, Progress>> => (await send("/api/annotate/progress")).json();
+
+/** The next question, or null when all have been asked. `pending` are ones not answered yet. */
+export async function nextItem(mode: Mode, pending: Item[]): Promise<Loaded | null> {
+  const query = new URLSearchParams([["mode", mode], ...pending.map((p) => ["pending", p.clips.join(",")])]);
+  const item: Item | null = await (await send(`/api/annotate/next?${query}`)).json();
+  if (!item) return null;
+  const clip = async (key: string) => new Uint8Array(await (await send(`/api/annotate/clip/${key}`)).arrayBuffer());
+  return { ...item, frames: await Promise.all(item.clips.map(clip)) };
+}
+
+export async function saveAnswer(answer: Answer): Promise<void> {
+  await post("/api/annotate/answer", answer);
+}
+
+export async function undoAnswer(id: string): Promise<void> {
+  await post("/api/annotate/undo", { id });
 }
 
 export async function* jsonLines<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {

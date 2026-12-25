@@ -12,5 +12,7 @@ FROM oven/bun:1.4.5-alpine
 WORKDIR /app
 COPY --from=build /repo/app/server ./server
 COPY --from=build /repo/app/dist ./dist
+# The one file the server and the page share.
+COPY --from=build /repo/app/src/lib/tasks.ts ./src/lib/tasks.ts
 USER bun
 CMD ["bun", "server/index.ts"]

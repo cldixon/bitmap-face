@@ -1,18 +1,53 @@
 <script lang="ts">
+  import Annotate from "./Annotate.svelte";
   import Chat from "./Chat.svelte";
   import SignIn from "./SignIn.svelte";
-  import { signedIn } from "./lib/api";
+  import { type Message, signedIn } from "./lib/api";
 
-  let view = $state<"loading" | "sign-in" | "chat">("loading");
+  let access = $state<"loading" | "out" | "in">("loading");
+  let page = $state(location.hash);
+  // Kept here, so that a look at the other page does not end the conversation.
+  let messages = $state<Message[]>([]);
 
   signedIn().then(
-    (yes) => (view = yes ? "chat" : "sign-in"),
-    () => (view = "sign-in"),
+    (yes) => (access = yes ? "in" : "out"),
+    () => (access = "out"),
   );
+  const onsignedout = () => (access = "out");
 </script>
 
-{#if view === "chat"}
-  <Chat onsignedout={() => (view = "sign-in")} />
-{:else if view === "sign-in"}
-  <SignIn onsignedin={() => (view = "chat")} />
+<svelte:window onhashchange={() => (page = location.hash)} />
+
+{#if access === "in"}
+  <nav>
+    <a href="#chat" aria-current={page !== "#annotate" ? "page" : undefined}>Chat</a>
+    <a href="#annotate" aria-current={page === "#annotate" ? "page" : undefined}>Annotate</a>
+  </nav>
+  {#if page === "#annotate"}
+    <Annotate {onsignedout} />
+  {:else}
+    <Chat bind:messages {onsignedout} />
+  {/if}
+{:else if access === "out"}
+  <SignIn onsignedin={() => (access = "in")} />
 {/if}
+
+<style>
+  nav {
+    display: flex;
+    align-items: end;
+    justify-content: center;
+    gap: 1.5rem;
+    height: var(--nav);
+  }
+  a {
+    padding: 0.5rem;
+    color: inherit;
+    text-decoration: none;
+  }
+  a[aria-current] {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.3em;
+  }
+</style>
