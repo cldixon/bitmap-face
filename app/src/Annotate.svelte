@@ -210,10 +210,6 @@
           </li>
         {/each}
       </ul>
-      <p class="small">
-        Now and then an old question comes back, to see how steady your answers are. Stop whenever you like: every
-        answer is saved as you give it.
-      </p>
     {:else if !error}<p>Loading…</p>{/if}
   {:else}
     <header>
@@ -324,8 +320,7 @@
     padding: 0.75rem;
     text-align: left;
   }
-  li span,
-  .small {
+  li span {
     font-size: 0.8rem;
   }
   header {
