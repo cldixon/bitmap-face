@@ -3,6 +3,7 @@ The live chat's model, on Modal: Qwen and every version of the face behind a pri
 
     modal volume put bitmap-face-states FILE.pt faces/NAME.pt    # then name it in versions.json
     modal deploy bitmap_face/express/modal_serve.py              # prints the URL
+    python -c 'import modal; print(modal.Cls.from_name("bitmap-face-chat", "Live")().check.remote())'
     modal workspace proxy-tokens create --name bitmap-face-chat  # the caller's key
     modal workspace proxy-tokens allow TOKEN_ID main             # if it says "invalid credentials"
 
@@ -34,6 +35,7 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -137,6 +139,25 @@ if modal is not None:  # pragma: no cover - needs a Modal account
                 VERSIONS[-1]["id"], self.chat.host, hi, iter(["hi"]), rest=0
             ):
                 pass
+
+        @modal.method()
+        def check(self) -> dict[str, dict]:
+            """How each version's reply to one message ended, and how long its start took."""
+            from bitmap_face.express.chat import MAX_NEW_TOKENS, events
+            from bitmap_face.express.perform import VERSIONS
+
+            found = {}
+            ask = [{"role": "user", "content": "I finally got the job!"}]
+            for v in VERSIONS:
+                if v["kind"] == "moving":
+                    reply = self.chat.act(self.performer, v["id"], ask)
+                else:
+                    reply = events(self.chat.reply, ask, MAX_NEW_TOKENS)
+                began = time.time()
+                next(reply)
+                first = round(time.time() - began, 2)
+                found[v["id"]] = {"first": first, **next(e for e in reply if "done" in e)}
+            return found
 
         @modal.asgi_app(requires_proxy_auth=True)
         def web(self):
