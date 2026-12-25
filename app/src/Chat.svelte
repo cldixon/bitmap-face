@@ -12,10 +12,9 @@
   /** How much of the conversation the model is sent. Odd, so it starts with the user. */
   const REMEMBERED = 21;
 
-  let { onsignedout }: { onsignedout: () => void } = $props();
+  let { messages = $bindable(), onsignedout }: { messages: Message[]; onsignedout: () => void } = $props();
 
   let player = $state.raw<FacePlayer>();
-  let messages = $state<Message[]>([]);
   let draft = $state("");
   let writing = $state<string | null>(null);
   let model = $state<"asleep" | "waking" | "awake">("asleep");
@@ -151,7 +150,7 @@
   });
 </script>
 
-<main style:height>
+<main style:height="calc({height} - var(--nav))">
   <div class="face" role="img" aria-label="The model's face">
     {#if player}<Face {player} />{/if}
   </div>
@@ -187,7 +186,7 @@
     flex-direction: column;
     max-width: 40rem;
     margin: 0 auto;
-    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+    padding: 0.5rem 1rem max(1rem, env(safe-area-inset-bottom));
   }
   .face {
     display: grid;

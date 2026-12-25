@@ -406,6 +406,29 @@ bun test && bun run check
 point a Railway service at this repository with the variable
 `RAILWAY_DOCKERFILE_PATH=app/Dockerfile` and the ones in `server/index.ts`.
 
+### Annotating
+
+The app's second page plays performances and records what a person thinks of them:
+which of two is better, whether one works and what is off about it, or what a face
+seems to feel when its words are hidden. A fourth task compares two models on lines
+that are never trained on; its answers are a separate set all the way to the export.
+The page is never told which model it is showing. Once there are 20 answers, about one
+question in 15 is an old one, sides swapped, which measures how steady the answers are.
+
+Everything is in one SQLite file, `annotations.db`, on a Railway volume. The image runs
+as a non-root user, so the service also needs `RAILWAY_RUN_UID=0` to write there. Lines
+and their pictures come from outside this repository, because the recordings behind them
+are not ours to publish:
+
+```sh
+export FACE_CHAT_URL=https://... ANNOTATIONS_KEY=...
+python -m bitmap_face.annotations push lines.jsonl
+python -m bitmap_face.annotations pull answers.jsonl          # add --set test for the test set
+```
+
+To ask something new, add a mode to `app/src/lib/tasks.ts` and its buttons to
+`Annotate.svelte`.
+
 ## Layout
 
 ```
@@ -424,6 +447,7 @@ bitmap_face/face32/         32 x 32 vocabulary, autoencoder, preview (see above)
 bitmap_face/express/        teaching labels, GoEmotions, text baseline, teacher prompt (see above)
                             ... and the face head: hosts, head, state cache, trainer, chat, Modal app
 app/                        the chat app: Bun server, Svelte page (see above)
+bitmap_face/annotations.py  sends it performances to annotate, fetches the answers
 web/face32/                 the live face: JS decoder, player, demo page (see above)
 tests/                      the conversion is the instrument, so it is tested first
 data/runs/                  run records

@@ -1,6 +1,7 @@
 :root {
   --ink: #000;
   --paper: #fff;
+  --nav: calc(2.75rem + env(safe-area-inset-top));
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
