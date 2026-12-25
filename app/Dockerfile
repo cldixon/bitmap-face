@@ -5,6 +5,7 @@ COPY app/package.json app/bun.lock ./
 RUN bun install --frozen-lockfile
 COPY web/face32 /repo/web/face32
 COPY data/face32/decoder.json data/face32/decoder.bin /repo/data/face32/
+COPY bitmap_face/express/versions.json /repo/bitmap_face/express/
 COPY app ./
 RUN bun run build
 

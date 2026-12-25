@@ -1,4 +1,5 @@
 /** The app's own server. It holds the password and the model's key; see server/index.ts. */
+import type { Told } from "./moving.ts";
 import type { Answer, Item, Mode, Progress } from "./tasks.ts";
 
 export type Message = { role: "user" | "assistant"; content: string };
@@ -19,8 +20,9 @@ type StreamEvent = Token | End | { error: string };
 
 export class SignedOut extends Error {}
 
-const post = (path: string, body: unknown = {}) =>
+const post = (path: string, body: unknown = {}, signal?: AbortSignal) =>
   send(path, {
+    signal,
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -42,14 +44,34 @@ export async function signIn(password: string): Promise<void> {
   await post("/api/login", { password });
 }
 
-/** Resolves once the model is loaded, which takes a while if it was asleep. */
-export async function wake(): Promise<void> {
-  await post("/api/wake");
+/**
+ * Resolves once the model is loaded, which takes a while if it was asleep, with records
+ * (see moving.ts) of a face to show until the first reply.
+ */
+export async function wake(): Promise<string> {
+  return (await (await post("/api/wake")).json()).opening;
 }
 
-/** The reply to a conversation, a token at a time. */
-export async function* reply(messages: Message[]): AsyncGenerator<Token, End> {
-  const response = await post("/api/chat", { messages });
+/**
+ * The reply to a conversation from a face that moves, which goes on from `past`: frames
+ * with their words, then the end of the reply, then quiet frames.
+ */
+export async function* act(
+  messages: Message[],
+  version: string,
+  past: string,
+  signal: AbortSignal,
+): AsyncGenerator<Told | End, void> {
+  const response = await post("/api/chat", { messages, version, past }, signal);
+  for await (const event of jsonLines<Told | End | { error: string }>(response.body!)) {
+    if ("error" in event) throw new Error(event.error);
+    yield event;
+  }
+}
+
+/** The reply to a conversation, a token at a time, from a face that has one for each token. */
+export async function* reply(messages: Message[], version: string): AsyncGenerator<Token, End> {
+  const response = await post("/api/chat", { messages, version });
   for await (const event of jsonLines<StreamEvent>(response.body!)) {
     if ("error" in event) throw new Error(event.error);
     if ("done" in event) return event;

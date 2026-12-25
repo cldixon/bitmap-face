@@ -1,0 +1,53 @@
+[
+  {
+    "id": "face-1",
+    "name": "Face 1 · Labels",
+    "about": "A head that learned emotion labels blends set expressions.",
+    "kind": "labels",
+    "head": "goemotions-full.pt"
+  },
+  {
+    "id": "face-2",
+    "name": "Face 2 · Words",
+    "about": "Learned how people move, and guesses its mood from the words.",
+    "kind": "moving",
+    "was": "words",
+    "motion": "face-2-motion.pt",
+    "reader": "face-2-reader.pt",
+    "temperature": 1.05,
+    "smooth": false
+  },
+  {
+    "id": "face-3",
+    "name": "Face 3 · Performers",
+    "about": "Learned its moods from performers playing parts too.",
+    "kind": "moving",
+    "was": "mixture",
+    "motion": "face-3-motion.pt",
+    "reader": "face-3-reader.pt",
+    "temperature": 0.95,
+    "smooth": true
+  },
+  {
+    "id": "face-3.1",
+    "name": "Face 3.1 · Steadier",
+    "about": "Face 3 with less flicker.",
+    "kind": "moving",
+    "was": "mixture_steady",
+    "motion": "face-3.1-motion.pt",
+    "reader": "face-3-reader.pt",
+    "temperature": 1.0,
+    "smooth": true
+  },
+  {
+    "id": "face-3.2",
+    "name": "Face 3.2 · Looks ahead",
+    "about": "The newest. Sees 4.5 seconds ahead in its reply, so a smile starts in time.",
+    "kind": "moving",
+    "was": "mixture_ahead",
+    "motion": "face-3.1-motion.pt",
+    "reader": "face-3.2-reader.pt",
+    "temperature": 1.0,
+    "smooth": true
+  }
+]
