@@ -24,7 +24,7 @@ copy of the painter to make the same journey in a few long strides, `guide` incl
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from itertools import pairwise
 
 import torch
@@ -221,14 +221,33 @@ class DirectFace(nn.Module):
         seq, s, c = start, start.shape[1], self.cfg.context
         for i in range(talk.shape[1] - s):
             a, b = max(0, s + i - c), s + i
-            said = [x[:, a + 1 : b + 1] for x in (words, who, talk)]
-            moment = self.read(seq[:, a:b], *said)[:, -1]
-            plain = None
-            if guide != 1:
-                plain = self.read(seq[:, a:b], torch.zeros_like(said[0]), *said[1:])[:, -1]
+            seen = seq[:, a:b]
+            said, whose, speaks = (x[:, a + 1 : b + 1] for x in (words, who, talk))
+            if guide == 1:
+                moment, plain = self.read(seen, said, whose, speaks)[:, -1], None
+            else:  # with the words and without, side by side
+                seen, whose, speaks = (torch.cat([x, x]) for x in (seen, whose, speaks))
+                said = torch.cat([said, torch.zeros_like(said)])
+                moment, plain = self.read(seen, said, whose, speaks)[:, -1].chunk(2)
             new = self.draw(seq[:, -1], moment, plain, guide, passes, bend, generator)
             seq = torch.cat([seq, new[:, None]], 1)
         return seq[:, s:]
+
+    @torch.no_grad()
+    def whole(self, basis: dict) -> DirectFace:
+        """The same face for whole states, if it learned from ones shortened to `basis`."""
+        center, scale, turn = (
+            torch.as_tensor(basis[k]).float() for k in ("center", "scale", "turn")
+        )
+        full = DirectFace(replace(self.cfg, states=len(center)))
+        full.load_state_dict(
+            {k: v for k, v in self.state_dict().items() if not k.startswith("hear.")}, strict=False
+        )
+        full.loud.fill_(1)
+        for short, one in zip(self.hear, full.hear):
+            one.weight.copy_((short.weight / self.loud) @ turn.T / scale)
+            one.bias.copy_(short.bias - one.weight @ center)
+        return full.eval()
 
     def save(self, path, **extra) -> None:
         torch.save({"config": asdict(self.cfg), "state": self.state_dict(), **extra}, path)

@@ -120,3 +120,21 @@ def test_a_run_cut_off_carries_on(tmp_path):
     first = quicken(teacher, data, states, cfg, tmp_path)
     again = quicken(teacher, data, states, cfg, tmp_path)
     assert again[: len(first)] == first and again[-1]["step"] == first[-1]["step"]
+
+
+def test_a_face_for_whole_states_is_the_same_face():
+    model = DirectFace(SMALL).eval()
+    model.loud.fill_(1.7)
+    rng = np.random.default_rng(0)
+    basis = {
+        "center": rng.normal(size=20), "scale": rng.uniform(0.5, 2, 20),
+        "turn": rng.normal(size=(20, 8)),
+    }  # fmt: skip
+    whole = torch.randn(1, 12, 3, 20)
+    whole[:, :4, 1] = 0  # no word
+    short = ((whole.numpy() - basis["center"]) / basis["scale"]) @ basis["turn"]
+    short = torch.as_tensor(short).float() * (whole != 0).any(-1, keepdim=True)
+    past, one = torch.randn(1, 12, 32, 32), torch.ones(1, 12, dtype=torch.long)
+    assert torch.allclose(
+        model.read(past, short, one, one), model.whole(basis).read(past, whole, one, one), atol=1e-4
+    )
