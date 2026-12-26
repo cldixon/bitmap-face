@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 ROOT = cache.data.ROOT
 PORT = 4401
 SYSTEM = "You are a friendly companion. Reply in one to three short sentences of plain text."
-MAX_BODY = 64 * 1024
+MAX_BODY = 96 * 1024
 #: A stop for a reply that runs away, not a length to aim for: SYSTEM asks for short
 #: ones, but a story somebody asked for runs to a few hundred tokens.
 MAX_NEW_TOKENS = 600

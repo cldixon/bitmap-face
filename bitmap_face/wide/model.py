@@ -124,7 +124,7 @@ def quantize(z: torch.Tensor) -> torch.Tensor:
 def to_ids(z: torch.Tensor) -> torch.Tensor:
     """(..., latent) numbers -> (..., codes) ids in 0..255."""
     d = torch.round((z + 1) / 2 * (LEVELS - 1)).long().unflatten(-1, (-1, DIMS))
-    return (d * torch.tensor([LEVELS**i for i in range(DIMS)])).sum(-1)
+    return (d * torch.tensor([LEVELS**i for i in range(DIMS)], device=d.device)).sum(-1)
 
 
 def from_ids(ids: torch.Tensor) -> torch.Tensor:
@@ -163,7 +163,7 @@ def describe(knobs: torch.Tensor, choices: torch.Tensor) -> torch.Tensor:
 def settle(scores: torch.Tensor) -> torch.Tensor:
     """Knobs to their nearest step and choices to their best option; gradients pass through."""
     knobs, *choices = scores.split([len(KNOBS), *CHOICE_SIZES], 1)
-    steps = torch.from_numpy(STEPS) - 1
+    steps = torch.from_numpy(STEPS).to(scores.device) - 1
     sure = [torch.floor((knobs.clamp(-1, 1) + 1) / 2 * steps + 0.5) / steps * 2 - 1]
     soft = [knobs]
     for c in choices:

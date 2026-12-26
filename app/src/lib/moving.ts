@@ -3,11 +3,11 @@
  *
  * Between replies the face goes on with its last quiet stretch, forwards and then
  * backwards, for as long as it is left alone; that costs nothing. Each message carries
- * the face's latest frames, so the model continues from what is on the screen. The reply
+ * the face's latest frames, whole, so the model continues from what is on the screen. The reply
  * takes about two seconds to arrive, so the frames sent include LEAD still to be shown.
  */
 export const FPS = 15;
-/** Codes, talking and mood: what the model needs back. Then the picture. */
+/** Codes, talking and mood come first in a record. Then the picture. */
 const STATE = 23;
 const RECORD = STATE + 128;
 /** How much of the past the model looks at. */
@@ -53,7 +53,7 @@ export class Moving {
     while (this.plan.length < LEAD && this.rest.length) this.plan.push({ record: this.quiet(), words: "" });
     this.coming = "reply";
     const past = [...this.shown, ...this.plan.map((f) => f.record)].slice(-PAST);
-    return btoa(past.map((r) => String.fromCharCode(...r.subarray(0, STATE))).join(""));
+    return btoa(past.map((r) => String.fromCharCode(...r)).join(""));
   }
 
   /** More of the reply. */

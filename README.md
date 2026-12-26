@@ -400,11 +400,16 @@ The page offers every version of the face, listed in `bitmap_face/express/versio
 | Face 3 · Performers | The same, with moods learned from acted scenes too |
 | Face 3.1 · Steadier | Face 3 with a motion model trained not to flicker |
 | Face 3.2 · Looks ahead | Face 3.1, reading 4.5 seconds ahead in its reply instead of 1.5 |
+| Dot 1.1 · Draws itself | A new line. One network reads Qwen's states and its own last eight seconds, and draws all 1,024 pixels of each picture, with no mood or face code in between. Learned from the same recordings, as drawn by `wide/` |
 
-Faces 2 and up move by themselves: they blink, glance and turn their heads while they
+Dot 1 is the same model before it was taught to draw in 8 passes instead of 64. That is too
+slow for the live chat, so it is only on the Compare page.
+
+Faces 2 and up and the Dots move by themselves: they blink, glance and turn their heads while they
 speak and after. `perform.py` lays the reply out in time as speech and draws 15 pictures
 a second as it is written, about two seconds behind Qwen at the start. Their models are
-in `bitmap_face/motion/` (what moves) and `bitmap_face/wide/` (what draws). The
+in `bitmap_face/motion/` (what moves), `bitmap_face/wide/` (what draws the Faces) and
+`bitmap_face/direct/` (the Dots, trained on the branch `direct-head`). The
 checkpoints learned from recordings under CC BY-NC 4.0, so they are on the Modal volume
 and not here.
 
@@ -469,6 +474,7 @@ bitmap_face/face32/         32 x 32 vocabulary, autoencoder, preview (see above)
 bitmap_face/express/        teaching labels, GoEmotions, text baseline, teacher prompt (see above)
                             ... and the face head: hosts, head, state cache, trainer, chat, Modal app
 bitmap_face/motion/         faces that move: the model, and moods read from words (see The chat app)
+bitmap_face/direct/         a face drawn pixel by pixel from a language model's states
 bitmap_face/wide/           the pictures they are made of: a wide space of faces and its tokenizer
 app/                        the chat app: Bun server, Svelte page (see above)
 bitmap_face/annotations.py  sends it performances to annotate, fetches the answers

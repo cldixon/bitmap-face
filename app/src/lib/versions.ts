@@ -7,7 +7,7 @@ export const VERSIONS: Version[] = list;
 const KEY = "face-version";
 
 /** Faces with performances to look at that the live chat does not offer. */
-const ELSEWHERE = [{ id: "direct_main", name: "Direct · Draws pixels" }];
+const ELSEWHERE = [{ id: "direct_main", name: "Dot 1 · Draws itself, slowly" }];
 
 /** The models with these `made_by` names, oldest first. One made before versions had names is known by its old one. */
 export function models(made: Iterable<string>): { made_by: string; name: string }[] {
