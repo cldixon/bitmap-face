@@ -258,6 +258,7 @@
 
       <div class="time" aria-hidden="true">
         <i style:width="{(100 * (frame + 1)) / length}%"></i>
+        {#if item.words}<em style:left="{(100 * item.words.said[0]! * item.fps) / length}%"></em>{/if}
         {#each marks as at}<b style:left="{(100 * at * item.fps) / length}%"></b>{/each}
       </div>
 
@@ -387,6 +388,15 @@
     display: block;
     height: 100%;
     background: var(--ink);
+  }
+  /* Where the reply begins. */
+  .time em {
+    position: absolute;
+    top: -4px;
+    width: 2px;
+    height: 12px;
+    background: var(--ink);
+    outline: 1px solid var(--paper);
   }
   .time b {
     position: absolute;

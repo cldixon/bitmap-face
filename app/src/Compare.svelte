@@ -174,7 +174,7 @@
     </div>
 
     <Caption words={line.words} seconds={frame / line.fps} whole={reading} {still} onclick={play} />
-    <div class="time" aria-hidden="true"><i style:width="{(100 * (frame + 1)) / length}%"></i></div>
+    <div class="time" aria-hidden="true"><i style:width="{(100 * (frame + 1)) / length}%"></i><em style:left="{(100 * line.words.said[0]! * line.fps) / length}%"></em></div>
     <p class="about">
       Line {Math.min(at, lines.length - 1) + 1} of {lines.length}{#if line.feeling}, written to sound {line.feeling}{/if}
     </p>
@@ -265,6 +265,7 @@
     white-space: nowrap;
   }
   .time {
+    position: relative;
     height: 6px;
     border: 1px solid var(--ink);
   }
@@ -272,6 +273,15 @@
     display: block;
     height: 100%;
     background: var(--ink);
+  }
+  /* Where the reply begins. */
+  .time em {
+    position: absolute;
+    top: -4px;
+    width: 2px;
+    height: 12px;
+    background: var(--ink);
+    outline: 1px solid var(--paper);
   }
   .about {
     font-size: 0.75rem;

@@ -1,5 +1,8 @@
 <script lang="ts">
-  /** The words of a performance, short enough at a time to be read in one glance with the face. */
+  /**
+   * The words of a performance, short enough at a time to be read in one glance with the
+   * face, and whose they are: a clip begins while the other person is still talking.
+   */
   import { phraseAt, phrases } from "./lib/caption";
   import type { Words } from "./lib/tasks";
 
@@ -23,16 +26,19 @@
 <button class="caption" {onclick} aria-label="Play from the start">
   <!-- Always there, so that the words keep one height while they play. -->
   <span class={["whole", { hidden: !whole }]}>
-    <span class="user">{words.user}</span>
-    <strong>{words.reply}</strong>
+    <span><b>Other person:</b> {words.user}</span>
+    <span class="reply"><b>Face:</b> {words.reply}</span>
     {#if still}<span>Tap to play</span>{/if}
   </span>
   {#if !whole && phrase}
-    <span class="phrase">
-      {#each reply.slice(...phrase) as word, i}<span class={{ said: seconds >= words.said[phrase[0] + i]! }}>{word}</span>{" "}{/each}
+    <span>
+      <b class="now">Speaking</b>
+      <span class="phrase">
+        {#each reply.slice(...phrase) as word, i}<span class={{ said: seconds >= words.said[phrase[0] + i]! }}>{word}</span>{" "}{/each}
+      </span>
     </span>
   {:else if !whole}
-    <span class="user">{words.user}</span>
+    <span><b class="now">Listening</b> <span class="other">Other person: {words.user}</span></span>
   {/if}
 </button>
 
@@ -64,8 +70,13 @@
     background: none;
     color: inherit;
   }
-  .user::before {
-    content: "> ";
+  .now,
+  .phrase,
+  .other {
+    display: block;
+  }
+  .reply {
+    font-size: 0.9rem;
   }
   .phrase {
     font-size: 1.35rem;
