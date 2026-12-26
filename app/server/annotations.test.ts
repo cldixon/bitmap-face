@@ -153,3 +153,35 @@ test("without a place to keep them, annotations say so and nothing else changes"
   expect((await get("/api/annotate/progress")).status).toBe(503);
   expect((await get("/api/session")).status).toBe(200);
 });
+
+test("models are named only where nothing is left to judge", async () => {
+  const named = async () => (await call("named")).json();
+  const extra = line("t", "test", 0);
+  extra.clips = [{ id: "t/shown", made_by: "shown", frames: pictures(7), asked: false }];
+  store.add([extra, { ...line("u", "test", 2), source: "other" }, line("v", "test", 2)]);
+  expect(await named()).toEqual({ lines: [], waiting: 3 });
+
+  const pairs = [];
+  for (let item = store.next("test"); item; item = store.next("test")) {
+    pairs.push(item.clips);
+    store.answer(reply("test", item.clips, "both", { id: `named-test-${pairs.length}` }));
+    if (pairs.length === 1) {
+      // One line of a source with two, or the only one of the other.
+      const { lines, waiting } = await named();
+      expect(waiting).toBe(2);
+      expect(lines.every((l: { clips: object }) => Object.keys(l.clips).length === 2)).toBe(true);
+      expect(lines.length).toBeLessThan(2);
+    }
+  }
+  expect(pairs.length).toBe(3); // the clip that is only shown made no question
+  const { lines, waiting } = await named();
+  expect(waiting).toBe(0);
+  expect(lines.map((l: { clips: object }) => Object.keys(l.clips))).toEqual([
+    ["model-0", "model-1", "shown"], ["model-0", "model-1"], ["model-0", "model-1"],
+  ]);
+  expect(lines[0]).toMatchObject({ fps: 15, words: { user: "How was it?", reply: "Not bad.", said: [0.5, 0.8] } });
+  expect((await call("named", {}, {})).status).toBe(401);
+
+  store.undo("named-test-1");
+  expect((await named()).waiting).toBe(1);
+});

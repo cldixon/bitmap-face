@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Bitmap from "./Bitmap.svelte";
+  import Caption from "./Caption.svelte";
   import { type Loaded, SignedOut, nextItem, progress, saveAnswer, undoAnswer } from "./lib/api";
-  import { phraseAt, phrases } from "./lib/caption";
+  import { readingTime } from "./lib/caption";
   import { MODES, type Answer, type Mode, type Progress, TAGS, VERDICTS } from "./lib/tasks";
 
   /** Stillness between two showings. */
@@ -45,10 +46,7 @@
     Math.floor(Math.min(task === "compare" && solo === null ? room.width / 2 - 4 : room.width, room.height, 384)),
   );
   const length = $derived(item ? Math.max(...item.frames.map((f) => f.length / 128)) : 0);
-  const words = $derived(item?.words?.reply.split(" ") ?? []);
-  const starts = $derived(phrases(words));
-  const phrase = $derived(item?.words ? phraseAt(starts, item.words.said, frame / item.fps) : null);
-  const readingMs = $derived(Math.min(5000, Math.max(1200, 33 * (words.join(" ").length + (item?.words?.user.length ?? 0)))));
+  const readingMs = $derived(readingTime(item?.words));
 
   function fail(e: unknown) {
     if (e instanceof SignedOut) onsignedout();
@@ -255,22 +253,7 @@
       </div>
 
       {#if item.words}
-        <button class="caption" onclick={() => play(solo)} aria-label="Play from the start">
-          <!-- Always there, so that the words keep one height while they play. -->
-          <span class={["whole", { hidden: !reading }]}>
-            <span class="user">{item.words.user}</span>
-            <strong>{item.words.reply}</strong>
-            {#if still}<span>Tap to play</span>{/if}
-          </span>
-          {#if !reading && phrase}
-            <span class="phrase">
-              {#each words.slice(...phrase) as word, i}<span
-                  class={{ said: frame >= item.words.said[phrase[0] + i]! * item.fps }}>{word}</span>{" "}{/each}
-            </span>
-          {:else if !reading}
-            <span class="user">{item.words.user}</span>
-          {/if}
-        </button>
+        <Caption words={item.words} seconds={frame / item.fps} whole={reading} {still} onclick={() => play(solo)} />
       {/if}
 
       <div class="time" aria-hidden="true">
@@ -394,41 +377,6 @@
   }
   .two .alone.last {
     margin: 0 0 0 auto;
-  }
-  .caption {
-    display: grid;
-    align-items: start;
-    min-height: 4.5rem;
-    padding: 0.25rem 0;
-    border: 0;
-    font-size: 0.8rem;
-    line-height: 1.3;
-    text-align: center;
-  }
-  .caption > * {
-    grid-area: 1 / 1;
-  }
-  .whole {
-    display: grid;
-    gap: 0.25rem;
-  }
-  .hidden {
-    visibility: hidden;
-  }
-  .caption:active:enabled {
-    background: none;
-    color: inherit;
-  }
-  .user::before {
-    content: "> ";
-  }
-  .phrase {
-    font-size: 1.35rem;
-    font-weight: bold;
-    line-height: 1.4;
-  }
-  .phrase span:not(.said) {
-    opacity: 0.45;
   }
   .time {
     position: relative;

@@ -24,3 +24,7 @@ export function phraseAt(starts: number[], said: number[], seconds: number, earl
   const at = next < 0 ? starts.length - 1 : next - 1;
   return [starts[at]!, starts[at + 1] ?? said.length];
 }
+
+/** Long enough to read an exchange before it is played, in milliseconds. */
+export const readingTime = (words?: { user: string; reply: string }): number =>
+  Math.min(5000, Math.max(1200, 33 * ((words?.reply.length ?? 0) + (words?.user.length ?? 0))));
