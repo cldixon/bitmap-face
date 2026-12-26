@@ -16,12 +16,16 @@ without them.
 The painter is also asked for faces further ahead than the next one. The next face is
 nearly all in the last one. What someone is saying shows over seconds, and without this
 the trunk has little reason to listen.
+
+Settling a face well takes about 64 passes, too slow to keep up live. `quick.py` teaches a
+copy of the painter to make the same journey in a few long strides, `guide` included.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
+from itertools import pairwise
 
 import torch
 from torch import nn
@@ -44,6 +48,7 @@ class DirectConfig:
     paint_heads: int = 4
     ahead: int = 60  # furthest frame ahead that the painter is asked for
     noise: float = 2.0  # spread of the noise a face starts from; pixels are -1 and 1
+    strides: int = 0  # passes that a quick painter was taught to draw in; 0 for one that was not
 
 
 def cut(x: torch.Tensor) -> torch.Tensor:
@@ -129,10 +134,15 @@ class DirectFace(nn.Module):
         self.last = nn.LayerNorm(p, elementwise_affine=False)
         self.last_turn = nn.Linear(p, 2 * p)
         self.ink = nn.Linear(p, PATCH**2)
+        if cfg.strides:  # how far the words move this moment, times how much more to follow them
+            self.lean = nn.Sequential(nn.Linear(w, p), nn.SiLU(), nn.Linear(p, p))
         for m in self.modules():
             if isinstance(m, nn.Embedding):
                 nn.init.normal_(m.weight, std=0.02)
-        for m in [*(b.turn for b in self.painter), self.last_turn, self.ink]:
+        for m in [
+            *(b.turn for b in self.painter), self.last_turn, self.ink,
+            *([self.lean[2]] if cfg.strides else []),
+        ]:  # fmt: skip
             nn.init.zeros_(m.weight)
             nn.init.zeros_(m.bias)
 
@@ -151,13 +161,17 @@ class DirectFace(nn.Module):
             x = block(x)
         return self.settle(x)
 
-    def paint(self, noisy, t, last, moment, ahead) -> torch.Tensor:
+    def paint(self, noisy, t, last, moment, ahead, lean=None) -> torch.Tensor:
         """
         (n, 32, 32) part face, part noise, with share `t` (n,) of face; the `last` face; the
         trunk's (n, width); how many frames `ahead` -> its guess at the clean face.
+        A quick painter also takes `lean` (n, width), and aims for the end of its stride.
         """
         told = self.brief(moment) + self.level(waves(t * 100, self.cfg.paint_width, 100.0))
-        told = F.silu(told + self.far(ahead))
+        told = told + self.far(ahead)
+        if self.cfg.strides:
+            told = told + self.lean(torch.zeros_like(moment) if lean is None else lean)
+        told = F.silu(told)
         x = self.patch(torch.cat([cut(noisy), cut(last)], -1)) + self.where
         for block in self.painter:
             x = block(x, told)
@@ -177,14 +191,20 @@ class DirectFace(nn.Module):
     def draw(self, last, moment, untold=None, guide=1.0, passes=8, bend=1.0, generator=None):
         """(n, width) moments -> (n, 32, 32) of -1 and 1. `untold` is the moment without words. A
         `bend` above 1 spends more of the passes on the early ones, where the face is decided.
+        A quick painter follows `guide` within its one pass, and always draws in its strides.
         """
+        lean, quick = None, self.cfg.strides
+        if quick:
+            passes, bend = quick, 1.0
+            if untold is not None:
+                lean, untold = (moment - untold) * (guide - 1), None
         n, dev = len(last), last.device
         ahead = torch.ones(n, dtype=torch.long, device=dev)
         x = self.cfg.noise * torch.randn(last.shape, device=dev, generator=generator)
         at = [(i / passes) ** bend for i in range(passes + 1)]
-        for now, after in zip(at, at[1:]):
+        for now, after in pairwise(at):
             t = torch.full((n,), now, device=dev)
-            clean = self.paint(x, t, last, moment, ahead).float()
+            clean = self.paint(x, t, last, moment, ahead, lean).float()
             if untold is not None and guide != 1:
                 plain = self.paint(x, t, last, untold, ahead).float()
                 clean = plain + guide * (clean - plain)

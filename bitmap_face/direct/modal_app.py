@@ -124,6 +124,41 @@ def fit(name: str, model: dict, options: dict) -> dict:
     return {"log": log, "seconds": time.time() - began}
 
 
+@app.function(
+    timeout=int((float(os.environ.get("BITMAP_FACE_MINUTES", "5")) + MARGIN_MINUTES) * 60),
+    **common,
+)
+def hurry(teacher: str, name: str, options: dict) -> dict:
+    """Teach a copy of the run `teacher` to draw in fewer passes."""
+    import numpy as np
+
+    from bitmap_face.direct.model import DirectFace
+    from bitmap_face.direct.quick import QuickConfig, quicken
+
+    began = time.time()
+    with np.load(f"{MOUNT}/direct.npz") as z:
+        data = {k: z[k] for k in z.files if k != "codes"}
+    data["bits"] = np.load(f"{MOUNT}/direct_bits.npy")
+    model, _ = DirectFace.load(f"{MOUNT}/runs/direct-{teacher}/direct.pt", "cuda")
+    states = load_states()
+    print("ready after", round(time.time() - began), "s", flush=True)
+    log = quicken(
+        model, data, states, QuickConfig(**options),
+        Path(MOUNT) / "runs" / f"direct-{name}", on_save=volume.commit,
+    )  # fmt: skip
+    volume.commit()
+    return {"log": log, "seconds": time.time() - began}
+
+
+@app.local_entrypoint()
+def quick(teacher: str, name: str, minutes: float = 2.0, options: str = "{}"):
+    limit = float(os.environ.get("BITMAP_FACE_MINUTES", "5"))
+    if minutes > limit:
+        raise SystemExit(f"set BITMAP_FACE_MINUTES to at least {minutes}: it is the hard stop")
+    call = hurry.spawn(teacher, name, {"minutes": minutes, **json.loads(options)})
+    print(f"started {call.object_id}")
+
+
 @app.function(timeout=10 * 60, **common)
 def perform(name: str, takes: list[dict]) -> list:
     """

@@ -4,6 +4,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from bitmap_face.direct.model import DirectConfig, DirectFace, cut, join
+from bitmap_face.direct.quick import QuickConfig, journey, quicken
 from bitmap_face.direct.train import TrainConfig, Windows, smudged, train, unpack
 
 SMALL = DirectConfig(
@@ -80,3 +81,42 @@ def test_smudges_leave_most_of_a_past_alone():
     clean = (out == past).all(dim=(1, 2, 3)).float().mean()
     assert 0.3 < clean < 0.9 and (out != past).float().mean() < 0.05
     assert torch.equal(smudged(past, 0.0), past)
+
+
+def test_a_quick_painter_learns_the_same_journey(tmp_path):
+    data, states = recordings()
+    teacher = DirectFace(SMALL).eval()
+    cfg = QuickConfig(minutes=0.03, batch=4, strides=2, passes=8, every=10**9)
+    log = quicken(teacher, data, states, cfg, tmp_path)
+    assert np.isfinite(log[-1]["wrong_1"])
+    model, _ = DirectFace.load(tmp_path / "direct.pt")
+    assert model.cfg.strides == 2
+    for name, x in teacher.trunk.state_dict().items():  # only the painter is taught
+        assert torch.equal(x, model.trunk.state_dict()[name])
+    b, s, n = 2, 12, 3
+    words = torch.randn(b, s + n, 3, 8)
+    who = talk = torch.ones(b, s + n, dtype=torch.long)
+    out = model.roll(torch.ones(b, s, 32, 32), words, who, talk, guide=2.0)
+    assert out.shape == (b, n, 32, 32) and set(out.unique().tolist()) <= {-1.0, 1.0}
+
+
+def test_the_journey_ends_where_drawing_does():
+    torch.manual_seed(0)
+    model = DirectFace(SMALL).eval()
+    torch.nn.init.normal_(model.ink.weight, std=0.1)
+    last = torch.where(torch.rand(3, 32, 32) < 0.5, 1.0, -1.0)
+    told, untold = torch.randn(3, 32), torch.randn(3, 32)
+    noise = SMALL.noise * torch.randn(3, 32, 32, generator=torch.Generator().manual_seed(5))
+    stops = journey(model.paint, noise, last, told, untold, torch.full((3,), 2.0), 8, 2)
+    face = model.draw(last, told, untold, 2.0, 8, generator=torch.Generator().manual_seed(5))
+    assert stops.shape == (3, 3, 32, 32) and torch.equal(stops[0], noise)
+    assert torch.equal(torch.where(stops[-1] > 0, 1.0, -1.0), face)
+
+
+def test_a_run_cut_off_carries_on(tmp_path):
+    data, states = recordings()
+    teacher = DirectFace(SMALL).eval()
+    cfg = QuickConfig(minutes=0.02, batch=4, strides=2, passes=4, every=10**9)
+    first = quicken(teacher, data, states, cfg, tmp_path)
+    again = quicken(teacher, data, states, cfg, tmp_path)
+    assert again[: len(first)] == first and again[-1]["step"] == first[-1]["step"]
