@@ -1,6 +1,8 @@
 :root {
   --ink: #000;
   --paper: #fff;
+  /* What the person says. QuickDraw's blue, and its cyan on black. */
+  --user: #0000d4;
   --nav: calc(2.75rem + env(safe-area-inset-top));
   color-scheme: light dark;
 }
@@ -8,6 +10,7 @@
   :root {
     --ink: #fff;
     --paper: #000;
+    --user: #02abea;
   }
 }
 * {

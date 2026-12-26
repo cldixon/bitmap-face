@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { models } from "./versions.ts";
+import { VERSIONS, models, shortName } from "./versions.ts";
 
 test("models are named by id or old name, oldest first, and a stranger goes last", () => {
   expect(models(["stranger", "direct_main", "mixture_ahead", "words", "face-1", "words"])).toEqual([
@@ -9,4 +9,11 @@ test("models are named by id or old name, oldest first, and a stranger goes last
     { made_by: "direct_main", name: "Dot 1 · Draws itself, slowly" },
     { made_by: "stranger", name: "stranger" },
   ]);
+});
+
+test("every version has a short name of its own to sign its replies with", () => {
+  const names = VERSIONS.map(shortName);
+  expect(names).toContain("Dot 1.1");
+  expect(names.join()).not.toContain("·");
+  expect(new Set(names).size).toBe(VERSIONS.length);
 });

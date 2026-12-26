@@ -7,7 +7,7 @@
   import { ASLEEP } from "./lib/asleep";
   import { loadPlayer } from "./lib/face";
   import { Moving, records } from "./lib/moving";
-  import { VERSIONS, remember, remembered } from "./lib/versions";
+  import { VERSIONS, remember, remembered, shortName } from "./lib/versions";
 
   /** For a face with one expression a token. Slower than the model writes, so each token's face can be seen. */
   const MS_PER_TOKEN = 180;
@@ -165,7 +165,7 @@
       await ensureAwake();
       const end = await (version.kind === "moving" ? perform() : express());
       if (!writing.trim()) throw new Error("the model said nothing");
-      messages.push({ role: "assistant", content: writing });
+      messages.push({ role: "assistant", content: writing, by: shortName(version) });
       if (end.cut) feeling = "stopped at the length limit; say “go on” for more";
       seen();
     } catch (e) {
@@ -215,50 +215,58 @@
   });
 </script>
 
+{#snippet said(role: Message["role"], name: string, text: string)}
+  <p class={role}><b>{name} &gt;</b> {text}</p>
+{/snippet}
+
 <main style:height="calc({height} - var(--nav))">
-  <div class="face" role="img" aria-label="The model's face">
-    {#if version.kind === "moving"}
-      <Live {moving} still={model === "awake" ? undefined : ASLEEP} />
-    {:else if player}
-      <Face {player} />
-    {/if}
-  </div>
-  <p class={["status", { error }]} role="status">{status}</p>
+  <section class="stage">
+    <div class="face" role="img" aria-label="The model's face">
+      {#if version.kind === "moving"}
+        <Live {moving} still={model === "awake" ? undefined : ASLEEP} />
+      {:else if player}
+        <Face {player} />
+      {/if}
+    </div>
+    <p class={["status", { error }]} role="status">{status}</p>
 
-  <select
-    aria-label="Version of the face"
-    value={version.id}
-    onchange={(e) => pick(e.currentTarget.value)}
-    disabled={writing !== null}
-  >
-    {#each VERSIONS.toReversed() as v}
-      <option value={v.id}>{v.name}</option>
-    {/each}
-  </select>
+    <select
+      aria-label="Version of the face"
+      value={version.id}
+      onchange={(e) => pick(e.currentTarget.value)}
+      disabled={writing !== null}
+    >
+      {#each VERSIONS.toReversed() as v}
+        <option value={v.id}>{v.name}</option>
+      {/each}
+    </select>
+  </section>
 
-  <div class="log" bind:this={log} role="log" aria-label="Conversation">
-    {#if !messages.length}<p class="about">{version.about}</p>{/if}
-    {#each messages as message}
-      <p class={message.role}>{message.content}</p>
-    {/each}
-    {#if writing}<p class="assistant">{writing}</p>{/if}
-  </div>
+  <section class="chat">
+    <div class="log" bind:this={log} role="log" aria-label="Conversation">
+      {#if !messages.length}<p class="about">{version.about}</p>{/if}
+      {#each messages as { role, content, by }}
+        {@render said(role, by ?? "User", content)}
+      {/each}
+      {#if writing !== null}{@render said("assistant", shortName(version), writing)}{/if}
+    </div>
 
-  <form onsubmit={send}>
-    <input
-      aria-label="Your message"
-      placeholder="Say something"
-      autocomplete="off"
-      enterkeyhint="send"
-      maxlength="2000"
-      bind:value={draft}
-      oninput={typed}
-    />
-    <button disabled={writing !== null || !draft.trim()}>Send</button>
-    <button type="button" onclick={clear} disabled={writing !== null || !messages.length}>
-      Clear
-    </button>
-  </form>
+    <form onsubmit={send}>
+      <input
+        aria-label="Your message"
+        placeholder="Say something"
+        autocomplete="off"
+        enterkeyhint="send"
+        maxlength="2000"
+        bind:value={draft}
+        oninput={typed}
+      />
+      <button disabled={writing !== null || !draft.trim()}>Send</button>
+      <button type="button" onclick={clear} disabled={writing !== null || !messages.length}>
+        Clear
+      </button>
+    </form>
+  </section>
 </main>
 
 <style>
@@ -269,14 +277,24 @@
     margin: 0 auto;
     padding: 0.5rem 1rem max(1rem, env(safe-area-inset-bottom));
   }
+  section {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .chat {
+    flex: 1;
+  }
   .face {
+    --face: 224px;
     display: grid;
     place-items: center;
-    min-height: 224px;
+    min-height: var(--face);
   }
   @media (min-width: 600px) {
     .face {
-      min-height: 320px;
+      --face: 320px;
     }
   }
   .status {
@@ -307,12 +325,37 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .user::before {
-    content: "> ";
+  .user {
+    color: var(--user);
   }
   form {
     display: flex;
     gap: 0.5rem;
     padding-top: 0.75rem;
+  }
+  /* Room for two halves: the chat on the left, and the face beside it. */
+  @media (min-width: 800px) {
+    main {
+      flex-direction: row-reverse;
+      max-width: 100rem;
+      padding-inline: 0;
+    }
+    section {
+      flex: 1;
+      padding-inline: 1.5rem;
+    }
+    .chat {
+      border-right: 1px solid var(--ink);
+    }
+    .face {
+      /* As large as fits, in whole pixels of the face. */
+      --face: round(down, min(100cqw, 100cqh, 512px), 32px);
+      flex: 1;
+      min-height: 0;
+      container-type: size;
+    }
+    .about {
+      text-align: left;
+    }
   }
 </style>

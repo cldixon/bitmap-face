@@ -19,6 +19,9 @@ export function models(made: Iterable<string>): { made_by: string; name: string 
     .map(({ made_by, at }) => ({ made_by, name: known[at]?.name ?? made_by }));
 }
 
+/** "Dot 1.1" of "Dot 1.1 · Draws itself". */
+export const shortName = (version: Version): string => version.name.split(" · ")[0]!;
+
 /** The one picked last time on this device, or else the newest. */
 export function remembered(): Version {
   const id = localStorage.getItem(KEY);

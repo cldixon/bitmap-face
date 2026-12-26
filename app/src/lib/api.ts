@@ -2,7 +2,8 @@
 import type { Told } from "./moving.ts";
 import type { Answer, Item, Mode, Named, Progress } from "./tasks.ts";
 
-export type Message = { role: "user" | "assistant"; content: string };
+/** `by` is the name of the face that gave a reply. */
+export type Message = { role: "user" | "assistant"; content: string; by?: string };
 
 /** One token's face, as bitmap_face/express/demo.py writes it. */
 export type Frame = {

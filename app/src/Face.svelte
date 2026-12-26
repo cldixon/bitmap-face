@@ -9,7 +9,7 @@
     const colour = (name: string) =>
       getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     const view = mount(player, canvas, {
-      scale: window.innerWidth < 600 ? 7 : 10,
+      scale: 1, // the style below sizes it
       on: colour("--ink"),
       off: colour("--paper"),
     });
@@ -28,6 +28,9 @@
 <style>
   canvas {
     display: block;
+    /* Over the size the player sets. */
+    width: var(--face) !important;
+    height: var(--face) !important;
     image-rendering: pixelated;
   }
 </style>

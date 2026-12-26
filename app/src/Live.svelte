@@ -47,12 +47,7 @@
 <style>
   canvas {
     display: block;
-    width: 224px;
+    width: var(--face);
     image-rendering: pixelated;
-  }
-  @media (min-width: 600px) {
-    canvas {
-      width: 320px;
-    }
   }
 </style>
