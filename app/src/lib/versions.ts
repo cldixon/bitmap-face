@@ -1,10 +1,23 @@
 /** The faces the chat offers, oldest first. The model service reads the same file. */
 import list from "../../../bitmap_face/express/versions.json";
 
-export type Version = { id: string; name: string; about: string; kind: string };
+export type Version = { id: string; name: string; about: string; kind: string; was?: string };
 
 export const VERSIONS: Version[] = list;
 const KEY = "face-version";
+
+/** Faces with performances to look at that the live chat does not offer. */
+const ELSEWHERE = [{ id: "direct_main", name: "Direct · Draws pixels" }];
+
+/** The models with these `made_by` names, oldest first. One made before versions had names is known by its old one. */
+export function models(made: Iterable<string>): { made_by: string; name: string }[] {
+  const known = [...VERSIONS, ...ELSEWHERE];
+  const place = (by: string) => known.findIndex((v) => v.id === by || ("was" in v && v.was === by));
+  return [...new Set(made)]
+    .map((made_by) => ({ made_by, at: place(made_by) }))
+    .sort((a, b) => (a.at < 0 ? known.length : a.at) - (b.at < 0 ? known.length : b.at))
+    .map(({ made_by, at }) => ({ made_by, name: known[at]?.name ?? made_by }));
+}
 
 /** The one picked last time on this device, or else the newest. */
 export function remembered(): Version {

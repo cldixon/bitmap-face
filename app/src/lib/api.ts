@@ -1,6 +1,6 @@
 /** The app's own server. It holds the password and the model's key; see server/index.ts. */
 import type { Told } from "./moving.ts";
-import type { Answer, Item, Mode, Progress } from "./tasks.ts";
+import type { Answer, Item, Mode, Named, Progress } from "./tasks.ts";
 
 export type Message = { role: "user" | "assistant"; content: string };
 
@@ -85,12 +85,18 @@ export type Loaded = Item & { frames: Uint8Array[] };
 
 export const progress = async (): Promise<Record<Mode, Progress>> => (await send("/api/annotate/progress")).json();
 
+/** A clip's frames, 128 bytes each. */
+export const clip = async (key: string) =>
+  new Uint8Array(await (await send(`/api/annotate/clip/${key}`)).arrayBuffer());
+
+/** Performances of the same lines by every model, with their names. */
+export const named = async (): Promise<Named> => (await send("/api/annotate/named")).json();
+
 /** The next question, or null when all have been asked. `pending` are ones not answered yet. */
 export async function nextItem(mode: Mode, pending: Item[]): Promise<Loaded | null> {
   const query = new URLSearchParams([["mode", mode], ...pending.map((p) => ["pending", p.clips.join(",")])]);
   const item: Item | null = await (await send(`/api/annotate/next?${query}`)).json();
   if (!item) return null;
-  const clip = async (key: string) => new Uint8Array(await (await send(`/api/annotate/clip/${key}`)).arrayBuffer());
   return { ...item, frames: await Promise.all(item.clips.map(clip)) };
 }
 

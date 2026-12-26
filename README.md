@@ -443,6 +443,11 @@ python -m bitmap_face.annotations push lines.jsonl
 python -m bitmap_face.annotations pull answers.jsonl          # add --set test for the test set
 ```
 
+The third page, Compare, shows the same lines with the models named: pick one or more and
+step through the lines, with nothing recorded. It has only test lines, and a source's
+lines stay off it until every blind pair from that source is judged. A clip pushed with
+`"asked": false` is there to be compared and makes no question on the Annotate page.
+
 To ask something new, add a mode to `app/src/lib/tasks.ts` and its buttons to
 `Annotate.svelte`.
 
