@@ -2,8 +2,11 @@
 A reply acted out while it is being written, by the faces that move.
 
     reply text --words--> Qwen again --states--> Reader --mood--> MotionModel --codes--> pictures
+                                        \\--> DirectFace --> pictures
 
-`motion/` says what the models are; this file runs them on text that is still arriving.
+The Faces go the first way and the Dots the second, with no mood or code in between.
+`motion/` and `direct/` say what the models are; this file runs them on text that is still
+arriving.
 The reply is laid out in time as if it were spoken (`words.spoken_at`), and a frame is
 drawn as soon as nothing still to be written could change it: its mood looks up to 4.5
 seconds ahead in the reply, and half a second of smoothing looks a little further. Qwen
@@ -14,10 +17,12 @@ and none after. Frames come out the same as if the whole reply had been known.
 `words.as_chat` writes them, with no system prompt and one state per word. So the
 words go through Qwen a second time, written like that, beside the pass that writes them.
 
-**Nothing is kept here.** The motion model continues from the last eight seconds of the
-face. The page has those: every frame it is sent is RECORD bytes, and it sends the first
-STATE bytes of its latest frames back with the next message. So one version can carry on
-from where another left the face.
+**Nothing is kept here.** A model continues from the last eight seconds of the face. The
+page has those: every frame it is sent is RECORD bytes, and it sends its latest frames back
+with the next message. So one version can carry on from where another left the face. The
+codes of a Dot's frames are the nearest ones to its pictures, for a Face to go on from; a
+Dot goes on from the pictures. A page from before the Dots sends only the first STATE
+bytes of each, and the pictures are then drawn again from the codes.
 
 The versions are listed in `versions.json`, oldest first, which the app reads too. To add
 one, put its files in the volume's `faces/` folder under new names, add an entry, and
@@ -35,6 +40,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from bitmap_face.direct.model import DirectFace
 from bitmap_face.express.host import HFHost
 from bitmap_face.motion.knobs import FPS
 from bitmap_face.motion.model import QUIET, TALKING, MotionModel
@@ -47,12 +53,13 @@ VERSIONS: list[dict] = json.loads(Path(__file__).with_name("versions.json").read
 LAYER = 16  # of Qwen's 24: the one the readers learned from
 
 CODES = 15
-STATE = CODES + 1 + len(MOOD)  # codes, talking, mood: what the motion model needs to go on
+STATE = CODES + 1 + len(MOOD)  # codes, talking, mood: what a motion model needs to go on
 RECORD = STATE + 32 * 32 // 8  # and the picture: 32 rows of 32 bits, high bit first, 1 is ink
 MOOD_STEPS = 36  # a mood is within 3.5 of 0, and travels as one signed byte a number
 
 PAUSE = 1.0  # seconds between the user's last word and the reply's first
 REST = 20.0  # seconds the face goes on for after it has spoken
+LATER = 3.0  # seconds beyond `soon` that a Dot's third view of the words looks
 HANDOVER = 8  # frames over which the old mood gives way to the new
 BLOCK = 5  # frames drawn at a time
 WORTH = 10  # settled frames that make it worth reading on; a read costs the same for any few words
@@ -83,9 +90,22 @@ def pack(codes: np.ndarray, talk: np.ndarray, mood: np.ndarray, pictures: np.nda
     ).tobytes()
 
 
+def _width(state: bytes) -> int:
+    """Whole records or only their states: no past is long enough to be both."""
+    return RECORD if len(state) % RECORD == 0 else STATE
+
+
+def pictures(state: bytes) -> np.ndarray | None:
+    """(n, 32, 32) pictures of the frames a page sent back, if it sent them."""
+    if _width(state) != RECORD:
+        return None
+    rows = np.frombuffer(state, np.uint8).reshape(-1, RECORD)[:, STATE:]
+    return np.unpackbits(rows, axis=1).reshape(-1, 32, 32)
+
+
 def unpack(state: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """STATE bytes a frame -> codes, talking, moods."""
-    rows = np.frombuffer(state, np.uint8).reshape(-1, STATE)
+    """Frames as a page sends them back -> codes, talking, moods."""
+    rows = np.frombuffer(state, np.uint8).reshape(-1, _width(state))[:, :STATE]
     mood = rows[:, CODES + 1 :].copy().view(np.int8).astype(np.float32) / MOOD_STEPS
     return rows[:, :CODES].astype(np.int64), (rows[:, CODES] > 0).astype(np.int64), mood
 
@@ -98,8 +118,9 @@ def check_past(text: object, context: int) -> bytes | None:
         state = base64.b64decode(text, validate=True)  # ty: ignore[invalid-argument-type]
     except (TypeError, ValueError) as e:
         raise ValueError("past should be base64") from e
-    if not state or len(state) % STATE or len(state) > context * STATE:
-        raise ValueError(f"past should be 1 to {context} frames of {STATE} bytes")
+    width = _width(state)
+    if not state or len(state) % width or len(state) > context * width:
+        raise ValueError(f"past should be 1 to {context} frames of {RECORD} bytes")
     return state
 
 
@@ -147,19 +168,18 @@ class Listener:
         return self._read(ids)[ends]
 
 
-class Moods:
-    """What a reader makes of a reply that is still being written."""
+class Script:
+    """A reply that is still being written, laid out in time after the message it answers."""
 
-    def __init__(self, reader: Reader, spread: Sequence[float], smooth: bool, theirs) -> None:
-        self.reader, self.spread, self.smooth = reader, np.array(spread), smooth
+    def __init__(self, theirs: dict, ahead: float) -> None:
         n = len(theirs["states"])
         self.theirs_at = spoken_at(theirs["words"], 0.5)
         self.begin = (self.theirs_at[-1, 1] if n else 0.0) + PAUSE
         self.words: list[str] = []
+        #: A row for no word, then theirs, then the reply's.
         self.states = [torch.zeros(1, theirs["states"].shape[1]), theirs["states"]]
         self.whole = False
-        #: How far past a frame its mood depends on: the look ahead, then the smoothing.
-        self.reach = int(3 * SIGMA / 2 * FPS) if smooth else 0
+        self.ahead = ahead  # seconds beyond `words.LEAD` that the model looks
 
     def add(self, word: str) -> None:
         """A word of the reply. Its state is needed by the next `read`, not before."""
@@ -179,8 +199,31 @@ class Moods:
         if not self.words:
             return 0
         # Everything up to the newest word's start is known; what comes after it is not.
-        last = self.mine_at[-1, 0] - LEAD - self.reader.cfg.ahead
-        steps = int(last * FPS) // STRIDE  # the reader's steps 0..steps - 1 are settled
+        return max(int((self.mine_at[-1, 0] - LEAD - self.ahead) * FPS), 0)
+
+    def tracks(self, n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """`words.heard` for `n` frames and as many as `soon` looks past them, and talking."""
+        t = np.arange(n) / FPS
+        theirs = len(self.theirs_at)
+        now, _, who = heard(t, self.mine_at, self.theirs_at, 1 + theirs)
+        # `heard` puts own words first; here theirs are, so that own ones can be added.
+        now = np.where(who == THEIRS, now - len(self.words) - theirs, now)
+        far = np.arange(n + round(self.ahead * FPS)) / FPS
+        _, soon, _ = heard(far, self.mine_at, self.theirs_at, 1 + theirs)
+        return now, soon, who, talking(t, self.mine_at)
+
+
+class Moods(Script):
+    """What a reader makes of a reply that is still being written."""
+
+    def __init__(self, reader: Reader, spread: Sequence[float], smooth: bool, theirs) -> None:
+        super().__init__(theirs, reader.cfg.ahead)
+        self.reader, self.spread, self.smooth = reader, np.array(spread), smooth
+        #: How far past a frame its mood depends on: the look ahead, then the smoothing.
+        self.reach = int(3 * SIGMA / 2 * FPS) if smooth else 0
+
+    def known(self) -> int:
+        steps = super().known() // STRIDE  # the reader's steps 0..steps - 1 are settled
         return max((steps - 1) * STRIDE - self.reach, 0)
 
     @torch.no_grad()
@@ -189,15 +232,8 @@ class Moods:
         wanted = n
         if not self.whole:
             n += self.reach + STRIDE
-        t = np.arange(n) / FPS
-        theirs = len(self.theirs_at)
-        now, _, who = heard(t, self.mine_at, self.theirs_at, 1 + theirs)
-        # `heard` puts own words first; here theirs are, so that own ones can be added.
-        now = np.where(who == THEIRS, now - len(self.words) - theirs, now)
-        far = np.arange(n + round(self.reader.cfg.ahead * FPS)) / FPS
-        _, soon, _ = heard(far, self.mine_at, self.theirs_at, 1 + theirs)
-        soon = sooner(soon, self.reader.cfg.ahead)[:n]
-        talk = talking(t, self.mine_at)
+        now, soon, who, talk = self.tracks(n)
+        soon = sooner(soon, self.ahead)[:n]
         states, at = torch.cat(self.states), slice(0, None, STRIDE)
 
         def one(x):
@@ -215,7 +251,7 @@ class Moods:
 
 
 class Performer:
-    """Every moving version, and the one tokenizer that draws them all."""
+    """Every moving version, and the one tokenizer that draws the Faces."""
 
     def __init__(self, tokenizer: wide.FaceTokenizer, versions: dict[str, dict]) -> None:
         self.tokenizer, self.versions, self.device = tokenizer, versions, "cpu"
@@ -227,6 +263,10 @@ class Performer:
         versions = {}
         for v in VERSIONS:
             if v["kind"] != "moving":
+                continue
+            if "painter" in v:
+                painter = DirectFace.load(folder / v["painter"])[0]
+                versions[v["id"]] = {"painter": painter, "guide": v["guide"]}
                 continue
             if v["motion"] not in motions:
                 motions[v["motion"]] = MotionModel.load(folder / v["motion"])[0]
@@ -245,19 +285,20 @@ class Performer:
         self.device = device
         self.tokenizer.to(device)
         for v in self.versions.values():
-            v["motion"].to(device)
+            v["painter" if "painter" in v else "motion"].to(device)
 
     @property
     def context(self) -> int:
-        return max(v["motion"].cfg.context for v in self.versions.values())
+        models = (v["painter" if "painter" in v else "motion"] for v in self.versions.values())
+        return max(m.cfg.context for m in models)
 
     def _opening(self, seconds: float = 10.0) -> bytes:
         """
         Records of WHO sitting quietly, for a page that has no face yet, by the newest
-        version. Left to go on from a still picture it stays nearly still, so it talks to
+        Face. Left to go on from a still picture it stays nearly still, so it talks to
         itself for eight seconds first, and those are dropped.
         """
-        *_, newest = self.versions.values()
+        *_, newest = (v for v in self.versions.values() if "motion" in v)
         look = self.tokenizer.tokenize(torch.from_numpy(render(WHO))[None])
         warm, n = 8 * FPS, int(seconds * FPS)
         mood = np.zeros((warm + n, len(MOOD)), np.float32)
@@ -284,52 +325,45 @@ class Performer:
         {spoken}, once, and frames of the face at rest until it stops.
         """
         v = self.versions[name]
-        if past is None:
-            past = b"".join(
-                self.opening[i : i + STATE] for i in range(0, len(self.opening), RECORD)
-            )
         g = torch.Generator(self.device)
         g.seed() if seed is None else g.manual_seed(seed)
-        act = Act(self, v, unpack(past), g)
         listener = Listener(host, messages)
         said = {"words": messages[-1]["content"].split(), "states": listener.theirs}
-        moods = Moods(v["reader"], v["spread"], v["smooth"], said)
+        part = (Drawn if "painter" in v else Felt)(self, v, past or self.opening, said, g)
+        script = part.script
         texts: list[str] = []
-        first = done = int((moods.begin - PAUSE) * FPS)  # frames are counted from their message
-        handed = act.mood[-1]
+        done = part.first  # frames are counted from the start of their message
 
         def draw(upto: int) -> Iterator[dict]:
             nonlocal done
             if done >= upto:
                 return
-            heard = sum(map(len, moods.states)) - 1 - len(said["words"])
-            if fresh := moods.words[heard:]:
-                moods.states.append(listener.hear(fresh))
-            mood, talk = moods.read(upto)
-            at = np.ceil(moods.mine_at[:, 0] * FPS).astype(int)
+            heard = sum(map(len, script.states)) - 1 - len(said["words"])
+            if fresh := script.words[heard:]:
+                script.states.append(listener.hear(fresh))
+            part.plan(upto)
+            at = np.ceil(script.mine_at[:, 0] * FPS).astype(int)
             for a in range(done, upto, BLOCK):
                 b = min(a + BLOCK, upto)
-                k = np.clip((np.arange(a, b) - first) / (HANDOVER - 1), 0, 1)[:, None]
-                feel = (handed * (1 - k) + mood[a:b] * k).astype(np.float32)
-                records = act.on(talk[a:b].astype(np.int64), feel)
+                records = part.on(a, b)
                 spoken = [[texts[i], int(at[i]) - a] for i in np.flatnonzero((at >= a) & (at < b))]
                 done = b
                 yield {"frames": base64.b64encode(records).decode(), "words": spoken}
 
         for text in _words(written):
             texts.append(text)
-            moods.add(text.strip())
-            upto = moods.known()
+            script.add(text.strip())
+            upto = script.known()
             if upto >= done + WORTH:
                 yield from draw(upto)
         if not texts:
             return
-        moods.whole = True
-        # Moods near the end depend on where the end is, so it is settled before drawing on.
-        total = moods.end + int(rest * FPS)
+        script.whole = True
+        # What it does near the end depends on where the end is, so it is settled before drawing on.
+        total = script.end + int(rest * FPS)
         for event in draw(total):
             yield event
-            if done - BLOCK < moods.end <= done:
+            if done - BLOCK < script.end <= done:
                 yield {"spoken": True}
 
 
@@ -366,6 +400,77 @@ class Act:
         self.codes = np.concatenate([self.codes, new])[-c:]
         self.talk, self.mood = talk[-c:], mood[-c:]
         return pack(new, talk[-n:], mood[-n:], pictures)
+
+
+class Felt:
+    """A reply acted by a motion model, led by the moods a reader finds in the words."""
+
+    def __init__(self, performer: Performer, v: dict, past: bytes, said: dict, g) -> None:
+        self.script = Moods(v["reader"], v["spread"], v["smooth"], said)
+        self.first = int((self.script.begin - PAUSE) * FPS)
+        self.act = Act(performer, v, unpack(past), g)
+        self.handed = self.act.mood[-1]
+
+    def plan(self, upto: int) -> None:
+        """Read what is needed to act the frames before `upto`."""
+        self.mood, self.talk = self.script.read(upto)
+
+    def on(self, a: int, b: int) -> bytes:
+        """Frames `a` to `b`, as records. They are asked for in order."""
+        k = np.clip((np.arange(a, b) - self.first) / (HANDOVER - 1), 0, 1)[:, None]
+        feel = (self.handed * (1 - k) + self.mood[a:b] * k).astype(np.float32)
+        return self.act.on(self.talk[a:b].astype(np.int64), feel)
+
+
+class Drawn:
+    """A reply acted by a model that draws every picture itself, from the states of the words."""
+
+    def __init__(self, performer: Performer, v: dict, past: bytes, said: dict, g) -> None:
+        self.script = Script(said, LATER)
+        self.first = int((self.script.begin - PAUSE) * FPS)
+        self.performer, self.model, self.guide = performer, v["painter"], v["guide"]
+        self.generator = g
+        codes, talk, _ = unpack(past)
+        faces = pictures(past)
+        if faces is None:
+            faces = performer.tokenizer.detokenize(torch.as_tensor(codes, device=performer.device))
+        c = self.model.cfg.context
+        short = np.r_[np.zeros(max(c - len(talk), 0), np.int64), np.arange(len(talk))[-c:]]
+        ink = torch.as_tensor(faces, device=performer.device).float() * 2 - 1
+        self.faces, self.before = ink[short][None], talk[short]  # the first frame is held
+
+    def plan(self, upto: int) -> None:
+        now, soon, who, talk = self.script.tracks(upto)
+        rows = np.stack([now, soon[:upto], sooner(soon, LATER)[:upto]], 1)
+        # What was on the page before is given the words of the message it was hearing, unless
+        # the face was still speaking an earlier reply, whose words are gone.
+        c = len(self.before)
+        at = np.arange(self.first - c, upto)
+        rows, who = rows[at.clip(0)], who[at.clip(0)]
+        rows[at < 0] = who[at < 0] = 0
+        rows[:c][self.before > 0] = who[:c][self.before > 0] = 0
+        self.rows, self.who = rows, who
+        self.talk = np.r_[self.before, talk[self.first :]].astype(np.int64)
+        self.states = torch.cat(self.script.states).to(self.performer.device)
+
+    @torch.no_grad()
+    def on(self, a: int, b: int) -> bytes:
+        device, c = self.performer.device, len(self.before)
+        a, b = a - self.first, b - self.first + c
+
+        def one(x):
+            return torch.as_tensor(x[a:b].astype(np.int64), device=device)[None]
+
+        with torch.autocast("cuda", torch.float16, enabled=str(device).startswith("cuda")):
+            new = self.model.roll(
+                self.faces, self.states[one(self.rows)], one(self.who), one(self.talk),
+                self.guide, generator=self.generator,
+            )  # fmt: skip
+        self.faces = torch.cat([self.faces, new], 1)[:, -c:]
+        ink = (new[0] > 0).to(torch.uint8)
+        codes = self.performer.tokenizer.tokenize(ink).cpu().numpy()
+        n = len(ink)
+        return pack(codes, self.talk[b - n : b], np.zeros((n, len(MOOD))), ink.cpu().numpy())
 
 
 def _words(pieces: Iterator[str]) -> Iterator[str]:

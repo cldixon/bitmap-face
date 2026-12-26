@@ -29,7 +29,7 @@ export type Config = {
   annotationsKey?: string;
 };
 
-const MAX_BODY = 64 * 1024;
+const MAX_BODY = 96 * 1024;
 /** Lines arrive with their pictures. */
 const MAX_IMPORT = 16 * 1024 * 1024;
 

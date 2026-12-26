@@ -42,12 +42,20 @@
   {
     "id": "face-3.2",
     "name": "Face 3.2 · Looks ahead",
-    "about": "The newest. Sees 4.5 seconds ahead in its reply, so a smile starts in time.",
+    "about": "Sees 4.5 seconds ahead in its reply, so a smile starts in time.",
     "kind": "moving",
     "was": "mixture_ahead",
     "motion": "face-3.1-motion.pt",
     "reader": "face-3.2-reader.pt",
     "temperature": 1.0,
     "smooth": true
+  },
+  {
+    "id": "dot-1.1",
+    "name": "Dot 1.1 · Draws itself",
+    "about": "The newest, and a new kind. Draws all 1,024 pixels itself, straight from the words.",
+    "kind": "moving",
+    "painter": "dot-1.1.pt",
+    "guide": 2.0
   }
 ]

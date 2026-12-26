@@ -16,11 +16,13 @@ pytest.importorskip("transformers")
 
 from test_express_chat import _chat, host  # noqa: F401 - host is a fixture
 
+from bitmap_face.direct.model import DirectConfig, DirectFace
 from bitmap_face.express import perform
 from bitmap_face.express.host import HFHost
 from bitmap_face.express.modal_serve import lines, service
 from bitmap_face.express.perform import (
     CODES,
+    LATER,
     PAUSE,
     RECORD,
     STATE,
@@ -28,8 +30,10 @@ from bitmap_face.express.perform import (
     Listener,
     Moods,
     Performer,
+    Script,
     asleep,
     check_past,
+    pictures,
     unpack,
     version,
 )
@@ -60,6 +64,14 @@ def performer() -> Performer:
     )  # fmt: skip
     versions = {}
     for v in VERSIONS[1:]:
+        if "painter" in v:
+            tiny = DirectConfig(
+                context=60, states=32, width=16, layers=1, heads=2, paint_width=16,
+                paint_layers=1, paint_heads=2, strides=2,
+            )  # fmt: skip
+            painter = DirectFace(tiny).eval()
+            versions[v["id"]] = {"painter": painter, "guide": v["guide"]}
+            continue
         reader = Reader(ReaderConfig(words=32, squeeze=4, width=8, ahead=3.0 * v["smooth"]))
         versions[v["id"]] = {
             "motion": MotionModel(small).eval(),
@@ -133,9 +145,62 @@ def test_moods_are_settled_before_the_reply_is_whole(performer, name) -> None:
     assert talk[moods.end - 3] and not talk[moods.end :].any()
 
 
-def test_a_reply_comes_with_its_words_at_their_times(performer, host) -> None:  # noqa: F811
+def test_what_a_dot_hears_is_settled_before_the_reply_is_whole() -> None:
+    theirs, mine = HI[0]["content"].split(), SAY.split()
+    s = script(mine, theirs, lambda t: (range(len(t)), [(i, i + 1) for i in range(len(t))]), 25)
+    n = len(s["now"])
+    # Rows as `Script` has them: theirs first, then the reply's.
+    order = np.r_[0, np.arange(len(mine)) + 1 + len(theirs), np.arange(len(theirs)) + 1]
+    told = Script({"words": theirs, "states": torch.zeros(len(theirs), 32)}, LATER)
+    seen = 0
+    for word in mine:
+        told.add(word)
+        known = told.known()
+        assert known >= seen
+        if not known:
+            continue
+        now, soon, who, talk = told.tracks(known)
+        assert (now == order[s["now"][:known]]).all() and (who == s["who"][:known]).all()
+        assert (soon == order[s["soon"][: len(soon)]]).all() and (talk == s["talk"][:known]).all()
+        seen = known
+    assert 5 * FPS < seen < n
+
+
+def test_a_dot_goes_on_from_the_pictures_and_a_face_from_a_dot(performer, host) -> None:  # noqa: F811
+    painter = performer.versions["dot-1.1"]["painter"]
+    began = []
+    roll = painter.roll
+    painter.roll = lambda start, *a, **k: began.append(start) or roll(start, *a, **k)
+    try:
+        # Codes that would draw another picture, so it is plain which of the two is used.
+        past = records(acted(performer, host, "Well."))[-12:].copy()
+        past[:, STATE:] = np.arange(12)[:, None]
+        after = records(acted(performer, host, "Well, yes.", "dot-1.1", past=past.tobytes()))
+        assert ((began[0][0, -12:].numpy() > 0) == pictures(past.tobytes())).all()
+        # Later blocks go on from what was drawn.
+        assert ((began[1][0, -5:].numpy() > 0) == pictures(after[:5].tobytes())).all()
+        # A page that sends no pictures has them drawn again from the codes.
+        acted(performer, host, "Well.", "dot-1.1", past=past[:, :STATE].tobytes())
+    finally:
+        del painter.roll
+    codes, talk, mood = unpack(after.tobytes())
+    near = performer.tokenizer.tokenize(torch.as_tensor(pictures(after.tobytes()).copy()))
+    assert (codes == near.numpy()).all() and talk.any() and not mood.any()
+    assert len(records(acted(performer, host, "Well.", past=after[-12:].tobytes()))) > 10
+
+
+def test_every_way_of_acting_says_the_same_words(performer, host) -> None:  # noqa: F811
+    said = [
+        [w for e in acted(performer, host, SAY, v) for w, _ in e.get("words", [])]
+        for v in ("face-3.2", "dot-1.1")
+    ]
+    assert said[0] == said[1] and "".join(said[1]) == SAY
+
+
+@pytest.mark.parametrize("name", ["face-3.2", "dot-1.1"])
+def test_a_reply_comes_with_its_words_at_their_times(performer, host, name) -> None:  # noqa: F811
     say = "Oh.\n\nI see 🙂 now"
-    events = acted(performer, host, say)
+    events = acted(performer, host, say, name)
     assert [w for e in events for w, _ in e.get("words", [])] == [
         "Oh.",
         "\n\nI",
@@ -182,6 +247,10 @@ def test_a_face_goes_on_from_the_state_it_is_given(performer, host) -> None:  # 
 
 
 def test_only_a_past_the_model_can_use_is_let_in() -> None:
+    whole = base64.b64encode(bytes(3 * RECORD)).decode()
+    assert len(check_past(whole, 3)) == 3 * RECORD
+    with pytest.raises(ValueError):
+        check_past(whole, 2)
     good = base64.b64encode(bytes(3 * STATE)).decode()
     assert check_past(None, 5) is None and len(check_past(good, 3)) == 3 * STATE
     for bad in (good[:-4], "", "?", 7, [good]):
@@ -244,3 +313,9 @@ def test_the_service_speaks_every_version(performer, host, monkeypatch) -> None:
         assert "done" in {k for e in said for k in e}
     for bad in ({"version": "face-9"}, {"past": "?"}, {"messages": []}):
         assert ask(**bad).status_code == 400
+
+
+def test_a_dots_pictures_get_their_codes_wherever_the_tokenizer_is() -> None:
+    # Nothing is computed on "meta", but a constant left on the CPU fails there as on a GPU.
+    away = FaceTokenizer().to("meta")
+    assert away.tokenize(torch.zeros(3, 32, 32, device="meta")).shape == (3, CODES)

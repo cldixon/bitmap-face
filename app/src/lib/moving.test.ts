@@ -32,7 +32,7 @@ test("a reply follows the frames it was asked to go on from, however late or ear
     const face = rested(...range(1, 100));
     watch(face, 3);
     const past = atob(face.ask());
-    const sent = range(0, past.length / 23).map((i) => past.charCodeAt(i * 23));
+    const sent = range(0, past.length / 151).map((i) => past.charCodeAt(i * 151));
     expect(sent).toEqual(range(1, 34)); // three it has shown, thirty it is about to
     const waited = watch(face, wait);
     face.add(told(200, 201));
@@ -44,7 +44,7 @@ test("a reply follows the frames it was asked to go on from, however late or ear
 test("no more than the model looks at is sent back", () => {
   const face = rested(...range(0, 250));
   watch(face, 240);
-  expect(atob(face.ask()).length).toBe(120 * 23);
+  expect(atob(face.ask()).length).toBe(120 * 151);
 });
 
 test("words come with their frame, and the reply ends when its last one has been shown", async () => {
