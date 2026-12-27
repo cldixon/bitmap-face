@@ -440,8 +440,9 @@ patterns decide what counts: `app/`, `web/face32/`, the decoder in `data/face32/
 copying something else, add it to them. The model on Modal is still deployed by hand,
 so a change that needs both goes to Modal first.
 
-Bun runs the server, the build and the tests. Only `bun run check` still needs Node:
-svelte-check's TypeScript 7 support fails under Bun.
+Bun runs everything here, `bun run check` included. That is why TypeScript stays at 6:
+version 7 can't check Svelte files under Bun yet
+([oven-sh/bun#39747](https://github.com/oven-sh/bun/issues/39747)).
 
 ### Annotating
 
