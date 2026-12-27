@@ -101,6 +101,37 @@ def test_a_chat_track_matches_reading_the_reply_afterwards(host: HFHost, reduce)
         assert demo.next_frame(stream, row)[0]["knobs"] == pytest.approx(frame["knobs"], abs=2e-4)
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["Do you have a face?", "Can you SMILE for me?", "You look sad", "why did you just blink"],
+)
+def test_talk_about_the_face_gets_the_prompt_that_knows_it(text: str) -> None:
+    user = lambda t: {"role": "user", "content": t}
+    said = {"role": "assistant", "content": "My face is smiling!"}
+    assert chat.system_for([user(text)]) == chat.FACE_SYSTEM
+    assert chat.system_for([user(text), said, user("Are you sure?")]) == chat.FACE_SYSTEM
+    # It wears off, and what the model said itself does not count.
+    later = [user(text), said, user("ok"), said, user("What's the capital of Peru?")]
+    assert chat.system_for(later) == chat.SYSTEM
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["I finally got the job!", "Look up Peru", "Who are you?", "I hit a surface", "facebook"],
+)
+def test_other_talk_keeps_the_plain_prompt(text: str) -> None:
+    assert chat.system_for([{"role": "user", "content": text}]) == chat.SYSTEM
+
+
+def test_a_reply_is_written_under_the_prompt_its_messages_call_for(host, monkeypatch) -> None:
+    seen: list = []
+    monkeypatch.setattr(host, "chat_ids", lambda messages: seen.append(messages) or [1])
+    monkeypatch.setattr(host, "generate", lambda *a, **k: iter([]))
+    for text in ("hi", "nice face"):
+        list(_chat(host).write([{"role": "user", "content": text}]))
+    assert [m[0]["content"] for m in seen] == [chat.SYSTEM, chat.FACE_SYSTEM]
+
+
 def test_pieces_wait_for_whole_characters(host: HFHost, monkeypatch) -> None:
     text = "ok 🙂 é!"
     ids = host.tokenizer(text, add_special_tokens=False)["input_ids"]
