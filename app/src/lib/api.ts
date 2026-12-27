@@ -55,19 +55,27 @@ export async function wake(): Promise<string> {
 
 /**
  * The reply to a conversation from a face that moves, which goes on from `past`: frames
- * with their words, then the end of the reply, then quiet frames.
+ * with their words, then the end of the reply, then quiet frames. `portrait` is who to be,
+ * for a version that takes on a character.
  */
 export async function* act(
   messages: Message[],
   version: string,
   past: string,
+  portrait: string | undefined,
   signal: AbortSignal,
 ): AsyncGenerator<Told | End, void> {
-  const response = await post("/api/chat", { messages, version, past }, signal);
+  const response = await post("/api/chat", { messages, version, past, portrait }, signal);
   for await (const event of jsonLines<Told | End | { error: string }>(response.body!)) {
     if ("error" in event) throw new Error(event.error);
     yield event;
   }
+}
+
+/** A character sitting quietly, from its portrait on: frames without words. */
+export async function* sit(version: string, portrait: string, signal: AbortSignal): AsyncGenerator<Told, void> {
+  const response = await post("/api/sit", { version, portrait }, signal);
+  yield* jsonLines<Told>(response.body!);
 }
 
 /** The reply to a conversation, a token at a time, from a face that has one for each token. */

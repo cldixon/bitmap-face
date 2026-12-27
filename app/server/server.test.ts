@@ -50,7 +50,7 @@ async function signIn(): Promise<string> {
 
 test("nothing reaches the model without signing in", async () => {
   calls = [];
-  for (const path of ["/api/chat", "/api/wake"]) {
+  for (const path of ["/api/chat", "/api/sit", "/api/wake"]) {
     expect((await post(path)).status).toBe(401);
     expect((await post(path, {}, { cookie: "face_session=9999999999.x" })).status).toBe(401);
   }

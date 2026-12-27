@@ -10,9 +10,11 @@ The live chat's model, on Modal: Qwen and every version of the face behind a pri
 Run it from the repository root, with the client `modal_app.py` describes. The
 caller is `app/`'s server, which keeps the key; a browser never sees this URL.
 
-    POST /chat   {messages, version, past} -> one JSON object a line, as `chat.events`
+    POST /chat   {messages, version, past, portrait} -> one JSON object a line, as `chat.events`
                  writes them, or `Chat.act` for a face that moves. `version` is an id in
-                 versions.json, the first if left out; `past` is described in perform.py
+                 versions.json, the first if left out; `past` and `portrait`, the picture of
+                 who to be, are described in perform.py
+    POST /sit    {version, portrait} -> that character sitting quietly, in the same way
     POST /wake   {opening} once the model is loaded: a face to show until the first reply.
                  Sent while somebody is typing
 
@@ -67,7 +69,7 @@ def service(chat: Chat, performer: Performer):
     from fastapi.responses import JSONResponse, StreamingResponse
 
     from bitmap_face.express.chat import MAX_BODY, MAX_NEW_TOKENS, check_messages, events
-    from bitmap_face.express.perform import VERSIONS, check_past, version
+    from bitmap_face.express.perform import VERSIONS, check_past, check_portrait, version
 
     api = FastAPI(openapi_url=None)
 
@@ -80,13 +82,30 @@ def service(chat: Chat, performer: Performer):
             messages = check_messages(asked)
             face = version(asked.get("version", VERSIONS[0]["id"]))
             past = check_past(asked.get("past"), performer.context)
+            portrait = check_portrait(asked.get("portrait"))
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         if face["kind"] == "moving":
-            reply = chat.act(performer, face["id"], messages, past, MAX_NEW_TOKENS)
+            reply = chat.act(performer, face["id"], messages, past, MAX_NEW_TOKENS, portrait)
         else:
             reply = events(chat.reply, messages, MAX_NEW_TOKENS)
         return StreamingResponse(lines(reply), media_type="application/x-ndjson")
+
+    async def sit(request: Request) -> StreamingResponse:
+        body = await request.body()
+        try:
+            asked = json.loads(body) if len(body) <= MAX_BODY else None
+            asked = asked if isinstance(asked, dict) else {}
+            face, portrait = (
+                version(asked.get("version", "")),
+                check_portrait(asked.get("portrait")),
+            )
+            if portrait is None or not face.get("portrait"):
+                raise ValueError("expected a version that takes a portrait, and the portrait")
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        quiet = performer.sit(face["id"], portrait)
+        return StreamingResponse(lines(quiet), media_type="application/x-ndjson")
 
     opening = {"opening": base64.b64encode(performer.opening).decode()}
 
@@ -96,6 +115,7 @@ def service(chat: Chat, performer: Performer):
     # Not decorators: with `from __future__ import annotations`, FastAPI could not
     # resolve a `Request` that is only imported for the type checker.
     api.router.add_route("/chat", answer, methods=["POST"])
+    api.router.add_route("/sit", sit, methods=["POST"])
     api.router.add_route("/wake", wake, methods=["POST"])
     return api
 

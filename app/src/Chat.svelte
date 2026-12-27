@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import type { FacePlayer } from "../../web/face32/player.js";
+  import Characters from "./Characters.svelte";
   import Face from "./Face.svelte";
   import Live from "./Live.svelte";
-  import { type End, type Message, SignedOut, act, reply, wake } from "./lib/api";
+  import { type End, type Message, SignedOut, act, reply, sit, wake } from "./lib/api";
   import { ASLEEP } from "./lib/asleep";
+  import { type Character, rememberCharacter, rememberedCharacter } from "./lib/characters";
   import { loadPlayer } from "./lib/face";
-  import { Moving, records } from "./lib/moving";
+  import { Moving, bytes, record, records } from "./lib/moving";
   import { VERSIONS, remember, remembered, shortName } from "./lib/versions";
 
   /** For a face with one expression a token. Slower than the model writes, so each token's face can be seen. */
@@ -22,12 +24,16 @@
   /** Two ways to have a face: knobs the page draws itself, or pictures sent as they are played. */
   let player = $state.raw<FacePlayer>();
   const moving = new Moving();
+  /** Who a version that takes on a character is. */
+  let character = $state.raw(rememberedCharacter());
+  /** The other versions' own face at rest, once the model has sent it. */
+  let opening: Uint8Array[] = [];
   moving.onwords = (text) => {
     if (writing === null) return;
     writing += text;
     follow();
   };
-  /** Ends the stream of the last reply, whose quiet frames may still be arriving. */
+  /** Ends the stream of the last reply, or of a new character, whose quiet frames may still be arriving. */
   let stream: AbortController | undefined;
 
   let draft = $state("");
@@ -70,9 +76,10 @@
     if (model === "awake" && Date.now() - lastSeen < AWAKE_MS) return Promise.resolve();
     model = "waking";
     waking ??= wake()
-      .then((opening) => {
-        if (!moving.ready) moving.settle(records(opening));
+      .then((face) => {
+        opening = records(face);
         seen();
+        if (moving.still) appear();
         look(writing === null ? "neutral" : "thinking");
       })
       .catch((e) => {
@@ -81,6 +88,18 @@
       })
       .finally(() => (waking = null));
     return waking;
+  }
+
+  /** Put the face of the version and the character on the page, as if it had always been there. */
+  function appear() {
+    stream?.abort();
+    moving.become(version.portrait ? [record(bytes(character.portrait))] : opening);
+    // The picture is enough if it is about to answer, or there is no model to draw more yet.
+    if (!version.portrait || writing !== null || model !== "awake") return moving.stop();
+    stream = new AbortController();
+    const { signal } = stream;
+    calmDown(sit(version.id, character.portrait, signal), signal);
+    seen();
   }
 
   function fail(e: unknown) {
@@ -122,7 +141,8 @@
     stream = new AbortController();
     moving.stop();
     const { signal } = stream;
-    const events = act(messages.slice(-REMEMBERED), version.id, moving.ask(), signal);
+    const portrait = version.portrait ? character.portrait : undefined;
+    const events = act(messages.slice(-REMEMBERED), version.id, moving.ask(), portrait, signal);
     try {
       for (let step = await events.next(); !step.done; step = await events.next()) {
         if ("frames" in step.value) {
@@ -141,8 +161,8 @@
     }
   }
 
-  /** The rest of a reply's stream: the face at rest, which nobody waits for. */
-  async function calmDown(events: ReturnType<typeof act>, signal: AbortSignal) {
+  /** The face at rest, after a reply or as somebody new, which nobody waits for. */
+  async function calmDown(events: ReturnType<typeof act | typeof sit>, signal: AbortSignal) {
     try {
       for await (const event of events) if ("frames" in event) moving.addQuiet(event);
     } catch {
@@ -181,10 +201,21 @@
   }
 
   function pick(id: string) {
+    const before = version;
     version = VERSIONS.find((v) => v.id === id)!;
     remember(version);
     error = "";
     feeling = "";
+    // The others go on from each other's face, but nobody goes on from a character's.
+    if (before.portrait || version.portrait) appear();
+  }
+
+  function become(who: Character) {
+    character = who;
+    rememberCharacter(who);
+    error = "";
+    feeling = "";
+    appear();
   }
 
   function clear() {
@@ -223,7 +254,7 @@
   <section class="stage">
     <div class="face" role="img" aria-label="The model's face">
       {#if version.kind === "moving"}
-        <Live {moving} still={model === "awake" ? undefined : ASLEEP} />
+        <Live {moving} still={model === "awake" ? undefined : version.portrait ? bytes(character.portrait) : ASLEEP} />
       {:else if player}
         <Face {player} />
       {/if}
@@ -240,6 +271,9 @@
         <option value={v.id}>{v.name}</option>
       {/each}
     </select>
+    {#if version.portrait}
+      <Characters picked={character} onpick={become} disabled={writing !== null} />
+    {/if}
   </section>
 
   <section class="chat">

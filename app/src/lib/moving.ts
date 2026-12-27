@@ -17,9 +17,18 @@ const LEAD = 2 * FPS;
 export type Told = { frames: string; words: [text: string, at: number][] };
 type Frame = { record: Uint8Array; words: string };
 
+export const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
 export function records(base64: string): Uint8Array[] {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  return Array.from({ length: bytes.length / RECORD }, (_, i) => bytes.subarray(i * RECORD, (i + 1) * RECORD));
+  const all = bytes(base64);
+  return Array.from({ length: all.length / RECORD }, (_, i) => all.subarray(i * RECORD, (i + 1) * RECORD));
+}
+
+/** A frame that is only a picture. */
+export function record(picture: Uint8Array): Uint8Array {
+  const whole = new Uint8Array(RECORD);
+  whole.set(picture, STATE);
+  return whole;
 }
 
 export class Moving {
@@ -37,8 +46,9 @@ export class Moving {
   private coming: "reply" | "quiet" | null = null;
   private finish: (() => void) | null = null;
 
-  get ready(): boolean {
-    return this.rest.length > 0;
+  /** Nothing to live in yet, or a single picture. */
+  get still(): boolean {
+    return this.rest.length < 2;
   }
 
   /** A quiet stretch to live in. */
@@ -46,6 +56,14 @@ export class Moving {
     this.rest = quiet;
     this.at = 0;
     this.step = 1;
+  }
+
+  /** Be somebody else, with nothing from before. More quiet frames may follow; `stop` when they have. */
+  become(quiet: Uint8Array[]): void {
+    this.plan = [];
+    this.shown = [];
+    this.settle(quiet);
+    this.coming = "quiet";
   }
 
   /** The frames a reply should continue from, base64. Until it comes, only those are shown. */
