@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "bun --bun vite",
     "dev:server": "bun --watch server/index.ts",
-    "build": "vite build",
+    "build": "bun --bun vite build",
     "start": "bun server/index.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "bun test"

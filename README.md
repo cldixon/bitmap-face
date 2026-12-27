@@ -434,6 +434,15 @@ bun test && bun run check
 point a Railway service at this repository with the variable
 `RAILWAY_DOCKERFILE_PATH=app/Dockerfile` and the ones in `server/index.ts`.
 
+Every push or merge to `main` that touches the app deploys it. The service's watch
+patterns decide what counts: `app/`, `web/face32/`, the decoder in `data/face32/`,
+`bitmap_face/express/versions.json` and `.dockerignore`. If the Dockerfile starts
+copying something else, add it to them. The model on Modal is still deployed by hand,
+so a change that needs both goes to Modal first.
+
+Bun runs the server, the build and the tests. Only `bun run check` still needs Node:
+svelte-check's TypeScript 7 support fails under Bun.
+
 ### Annotating
 
 The app's second page plays performances and records what a person thinks of them:
