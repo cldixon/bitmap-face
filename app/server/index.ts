@@ -2,7 +2,7 @@
  * Serves the built page, and stands between it and the model.
  *
  * The browser signs in with one password and gets a cookie. The model's URL and
- * key stay here: /api/chat and /api/wake pass through to bitmap_face/express/modal_serve.py.
+ * key stay here: /api/chat, /api/sit and /api/wake pass through to bitmap_face/express/modal_serve.py.
  *
  *   APP_PASSWORD   what to type to get in
  *   MODEL_URL      the URL `modal deploy` printed
@@ -171,6 +171,7 @@ export function handler(config: Config) {
     if (pathname === "/api/login") return login(request);
     if (!check(request, config.password)) return json({ error: "sign in" }, 401);
     if (pathname === "/api/chat") return model("/chat", request);
+    if (pathname === "/api/sit") return model("/sit", request);
     if (pathname === "/api/wake") return model("/wake", request);
     return json({ error: "not found" }, 404);
   };

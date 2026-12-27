@@ -146,6 +146,7 @@ class Chat:
         messages: Sequence[dict[str, str]],
         past: bytes | None = None,
         limit: int = MAX_NEW_TOKENS,
+        portrait: bytes | None = None,
     ) -> Iterator[dict]:
         """
         What `events` streams, for a face that moves: {frames, words} as `Performer.perform`
@@ -164,8 +165,9 @@ class Chat:
             return {"done": True, "tokens": n, "seconds": seconds, "cut": n >= limit}
 
         spoken = False
+        acted = performer.perform(version, self.host, messages, written(), past, portrait=portrait)
         try:
-            for event in performer.perform(version, self.host, messages, written(), past):
+            for event in acted:
                 spoken = spoken or "spoken" in event
                 yield end() if "spoken" in event else event
         except Exception as e:

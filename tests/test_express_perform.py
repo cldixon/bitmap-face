@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -16,23 +17,27 @@ pytest.importorskip("transformers")
 
 from test_express_chat import _chat, host  # noqa: F401 - host is a fixture
 
+from bitmap_face.direct.clocks import clocks
 from bitmap_face.direct.model import DirectConfig, DirectFace
 from bitmap_face.express import perform
 from bitmap_face.express.host import HFHost
 from bitmap_face.express.modal_serve import lines, service
 from bitmap_face.express.perform import (
     CODES,
+    ITSELF,
     LATER,
     PAUSE,
     RECORD,
     STATE,
     VERSIONS,
+    Drawn,
     Listener,
     Moods,
     Performer,
     Script,
     asleep,
     check_past,
+    check_portrait,
     pictures,
     unpack,
     version,
@@ -69,8 +74,10 @@ def performer() -> Performer:
                 context=60, states=32, width=16, layers=1, heads=2, paint_width=16,
                 paint_layers=1, paint_heads=2, strides=2,
             )  # fmt: skip
+            shown = v.get("portrait", False)
+            tiny = replace(tiny, portrait=shown, clocks=shown, turning=shown)
             painter = DirectFace(tiny).eval()
-            versions[v["id"]] = {"painter": painter, "guide": v["guide"]}
+            versions[v["id"]] = {"painter": painter, "guide": v["guide"], "portrait": shown}
             continue
         reader = Reader(ReaderConfig(words=32, squeeze=4, width=8, ahead=3.0 * v["smooth"]))
         versions[v["id"]] = {
@@ -189,15 +196,86 @@ def test_a_dot_goes_on_from_the_pictures_and_a_face_from_a_dot(performer, host) 
     assert len(records(acted(performer, host, "Well.", past=after[-12:].tobytes()))) > 10
 
 
+def test_the_clocks_are_what_they_were_in_training_before_the_reply_is_whole(performer) -> None:
+    theirs, mine = HI[0]["content"].split(), SAY.split()
+    s = script(mine, theirs, lambda t: (range(len(t)), [(i, i + 1) for i in range(len(t))]), 25)
+    whole = clocks(s["now"], s["who"], s["talk"])
+    said = {"words": theirs, "states": torch.zeros(len(theirs), 32)}
+    past = np.zeros((40, RECORD), np.uint8)
+    past[:, STATE:] = np.arange(40)[:, None]
+    part = Drawn(performer, performer.versions["dot-2"], past.tobytes(), said, None, ITSELF)
+    seen = 0
+    for word in mine:
+        part.script.add(word)
+        known = part.script.known()
+        if known <= part.first:
+            continue
+        part.plan(known)
+        got = part.clocks[40 : 40 + known - part.first]
+        # Only this message is known here, so what was before it counts as long ago.
+        began = np.arange(len(got))[:, None] < 23
+        assert ((got == whole[part.first : known]) | (began & (got == 23))).all()
+        seen = known
+    assert seen > 5 * FPS
+
+
+def test_a_character_starts_from_its_picture(performer, host) -> None:  # noqa: F811
+    robot = bytes(range(128))
+    painter = performer.versions["dot-2"]["painter"]
+    began = []
+    roll = painter.roll
+    painter.roll = lambda *a, **k: began.append((a[0], k["portrait"])) or roll(*a, **k)
+    act = partial(acted, performer, host, "Well.", "dot-2")
+
+    def first(**kw):
+        began.clear()
+        out = records(act(**kw))
+        start, shown = began[0]
+        assert np.packbits(shown[0].numpy() > 0).tobytes() == kw.get("portrait", ITSELF)
+        return np.packbits(start[0].numpy() > 0, axis=-1).reshape(-1, 128), out
+
+    try:
+        start, after = first(portrait=robot)
+        assert [x.tobytes() for x in start] == [robot]
+        assert len(began[1][0][0]) == 6  # and grows from there
+        assert [x.tobytes() for x in first()[0]] == [ITSELF]
+        # The picture again and again, as a page shows it, is still one picture.
+        still = (bytes(STATE) + robot) * 30
+        assert [x.tobytes() for x in first(portrait=robot, past=still)[0]] == [robot]
+        after = np.tile(after, (9, 1))[:120]
+        after[:, STATE:] = np.arange(120)[:, None]
+        moved = still + after[:5].tobytes()
+        start, _ = first(portrait=robot, past=moved)
+        assert start[0].tobytes() == robot and (start[1:] == after[:5, STATE:]).all()
+        assert len(first(portrait=robot, past=after.tobytes())[0]) == painter.cfg.context
+    finally:
+        del painter.roll
+
+
+def test_a_character_sits_quietly_from_its_picture_on(performer) -> None:
+    quiet = records(performer.sit("dot-2", ITSELF, 2.0, seed=0))
+    assert len(quiet) == 2 * FPS and not unpack(quiet.tobytes())[1].any()
+    with pytest.raises(ValueError):
+        next(performer.sit("dot-1.1", ITSELF))
+
+
+def test_only_a_picture_is_a_portrait() -> None:
+    assert check_portrait(None) is None
+    assert check_portrait(base64.b64encode(ITSELF).decode()) == ITSELF
+    for bad in ("", "?", 7, base64.b64encode(ITSELF[1:]).decode()):
+        with pytest.raises(ValueError):
+            check_portrait(bad)
+
+
 def test_every_way_of_acting_says_the_same_words(performer, host) -> None:  # noqa: F811
     said = [
         [w for e in acted(performer, host, SAY, v) for w, _ in e.get("words", [])]
-        for v in ("face-3.2", "dot-1.1")
+        for v in ("face-3.2", "dot-1.1", "dot-2")
     ]
-    assert said[0] == said[1] and "".join(said[1]) == SAY
+    assert said[0] == said[1] == said[2] and "".join(said[1]) == SAY
 
 
-@pytest.mark.parametrize("name", ["face-3.2", "dot-1.1"])
+@pytest.mark.parametrize("name", ["face-3.2", "dot-1.1", "dot-2"])
 def test_a_reply_comes_with_its_words_at_their_times(performer, host, name) -> None:  # noqa: F811
     say = "Oh.\n\nI see 🙂 now"
     events = acted(performer, host, say, name)
@@ -311,8 +389,14 @@ def test_the_service_speaks_every_version(performer, host, monkeypatch) -> None:
     for v in VERSIONS[1:]:
         said = [json.loads(x) for x in ask(version=v["id"], past=past).text.splitlines()]
         assert "done" in {k for e in said for k in e}
-    for bad in ({"version": "face-9"}, {"past": "?"}, {"messages": []}):
+    for bad in ({"version": "face-9"}, {"past": "?"}, {"messages": []}, {"portrait": "?"}):
         assert ask(**bad).status_code == 400
+    monkeypatch.setattr(performer, "sit", partial(performer.sit, seconds=1.0))
+    who = {"version": "dot-2", "portrait": base64.b64encode(ITSELF).decode()}
+    quiet = [json.loads(x) for x in client.post("/sit", json=who).text.splitlines()]
+    assert len(records(quiet)) == FPS
+    for bad in (who | {"version": "dot-1.1"}, who | {"portrait": None}, {}, []):
+        assert client.post("/sit", json=bad).status_code == 400
 
 
 def test_a_dots_pictures_get_their_codes_wherever_the_tokenizer_is() -> None:

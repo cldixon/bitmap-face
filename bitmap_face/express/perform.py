@@ -24,6 +24,10 @@ codes of a Dot's frames are the nearest ones to its pictures, for a Face to go o
 Dot goes on from the pictures. A page from before the Dots sends only the first STATE
 bytes of each, and the pictures are then drawn again from the codes.
 
+**Characters.** A version with `portrait` in `versions.json` acts as whoever is in the 32x32
+picture that comes with the message, any picture at all. Which ones to offer is up to the page.
+It can start from the picture alone, and `Performer.sit` gives it a while of its own first.
+
 The versions are listed in `versions.json`, oldest first, which the app reads too. To add
 one, put its files in the volume's `faces/` folder under new names, add an entry, and
 deploy both (see `modal_serve.py`).
@@ -40,7 +44,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from bitmap_face.direct.model import DirectFace
+from bitmap_face.direct.clocks import clocks
+from bitmap_face.direct.model import LONGEST, DirectFace
 from bitmap_face.express.host import HFHost
 from bitmap_face.motion.knobs import FPS
 from bitmap_face.motion.model import QUIET, TALKING, MotionModel
@@ -54,10 +59,12 @@ LAYER = 16  # of Qwen's 24: the one the readers learned from
 
 CODES = 15
 STATE = CODES + 1 + len(MOOD)  # codes, talking, mood: what a motion model needs to go on
-RECORD = STATE + 32 * 32 // 8  # and the picture: 32 rows of 32 bits, high bit first, 1 is ink
+PICTURE = 32 * 32 // 8
+RECORD = STATE + PICTURE  # and the picture: 32 rows of 32 bits, high bit first, 1 is ink
 MOOD_STEPS = 36  # a mood is within 3.5 of 0, and travels as one signed byte a number
 
 PAUSE = 1.0  # seconds between the user's last word and the reply's first
+SITTING = 12.0  # seconds a new character is drawn for before anybody speaks
 REST = 20.0  # seconds the face goes on for after it has spoken
 LATER = 3.0  # seconds beyond `soon` that a Dot's third view of the words looks
 HANDOVER = 8  # frames over which the old mood gives way to the new
@@ -66,6 +73,10 @@ WORTH = 10  # settled frames that make it worth reading on; a read costs the sam
 
 #: Who is speaking. The motion model keeps a face's looks, so this one face is everyone.
 WHO = BASE.with_(eye_size=0.6)
+
+
+#: The same face awake: who a version that takes a portrait is, unless it is told.
+ITSELF = np.packbits(render(WHO.with_(open_l=0.7, open_r=0.7)).astype(bool)).tobytes()
 
 
 def asleep() -> np.ndarray:
@@ -122,6 +133,19 @@ def check_past(text: object, context: int) -> bytes | None:
     if not state or len(state) % width or len(state) > context * width:
         raise ValueError(f"past should be 1 to {context} frames of {RECORD} bytes")
     return state
+
+
+def check_portrait(text: object) -> bytes | None:
+    """The `portrait` of a request body, or ValueError saying what is wrong with it."""
+    if text is None:
+        return None
+    try:
+        picture = base64.b64decode(text, validate=True)  # ty: ignore[invalid-argument-type]
+    except (TypeError, ValueError) as e:
+        raise ValueError("portrait should be base64") from e
+    if len(picture) != PICTURE:
+        raise ValueError(f"portrait should be a 32x32 picture in {PICTURE} bytes")
+    return picture
 
 
 class Listener:
@@ -266,7 +290,11 @@ class Performer:
                 continue
             if "painter" in v:
                 painter = DirectFace.load(folder / v["painter"])[0]
-                versions[v["id"]] = {"painter": painter, "guide": v["guide"]}
+                versions[v["id"]] = {
+                    "painter": painter,
+                    "guide": v["guide"],
+                    "portrait": v.get("portrait", False),
+                }
                 continue
             if v["motion"] not in motions:
                 motions[v["motion"]] = MotionModel.load(folder / v["motion"])[0]
@@ -316,6 +344,7 @@ class Performer:
         written: Iterator[str],
         past: bytes | None = None,
         *,
+        portrait: bytes | None = None,
         rest: float = REST,
         seed: int | None = None,
     ) -> Iterator[dict]:
@@ -329,7 +358,10 @@ class Performer:
         g.seed() if seed is None else g.manual_seed(seed)
         listener = Listener(host, messages)
         said = {"words": messages[-1]["content"].split(), "states": listener.theirs}
-        part = (Drawn if "painter" in v else Felt)(self, v, past or self.opening, said, g)
+        if v.get("portrait"):
+            part = Drawn(self, v, past, said, g, portrait or ITSELF)
+        else:
+            part = (Drawn if "painter" in v else Felt)(self, v, past or self.opening, said, g)
         script = part.script
         texts: list[str] = []
         done = part.first  # frames are counted from the start of their message
@@ -365,6 +397,23 @@ class Performer:
             yield event
             if done - BLOCK < script.end <= done:
                 yield {"spoken": True}
+
+    def sit(
+        self, name: str, portrait: bytes, seconds: float = SITTING, *, seed: int | None = None
+    ) -> Iterator[dict]:
+        """A character sitting quietly, from its picture on: {frames, words} with no words."""
+        v = self.versions[name]
+        if not v.get("portrait"):
+            raise ValueError("this version of the face is always itself")
+        g = torch.Generator(self.device)
+        g.seed() if seed is None else g.manual_seed(seed)
+        nobody = {"words": [], "states": torch.zeros(0, v["painter"].hear[0].in_features)}
+        part = Drawn(self, v, None, nobody, g, portrait)
+        n = int(seconds * FPS)
+        part.plan(part.first + n)
+        for a in range(part.first, part.first + n, BLOCK):
+            records = part.on(a, min(a + BLOCK, part.first + n))
+            yield {"frames": base64.b64encode(records).decode(), "words": []}
 
 
 class Act:
@@ -423,54 +472,85 @@ class Felt:
 
 
 class Drawn:
-    """A reply acted by a model that draws every picture itself, from the states of the words."""
+    """
+    A reply acted by a model that draws every picture itself, from the states of the words. One
+    that takes a `portrait` may have no past, and starts from the portrait.
+    """
 
-    def __init__(self, performer: Performer, v: dict, past: bytes, said: dict, g) -> None:
+    def __init__(
+        self, performer: Performer, v: dict, past: bytes | None, said: dict, g,
+        portrait: bytes | None = None,
+    ) -> None:  # fmt: skip
         self.script = Script(said, LATER)
         self.first = int((self.script.begin - PAUSE) * FPS)
         self.performer, self.model, self.guide = performer, v["painter"], v["guide"]
         self.generator = g
-        codes, talk, _ = unpack(past)
-        faces = pictures(past)
-        if faces is None:
-            faces = performer.tokenizer.detokenize(torch.as_tensor(codes, device=performer.device))
         c = self.model.cfg.context
-        short = np.r_[np.zeros(max(c - len(talk), 0), np.int64), np.arange(len(talk))[-c:]]
-        ink = torch.as_tensor(faces, device=performer.device).float() * 2 - 1
-        self.faces, self.before = ink[short][None], talk[short]  # the first frame is held
+        if past:
+            codes, talk, _ = unpack(past)
+            faces = pictures(past)
+            if faces is None:
+                codes = torch.as_tensor(codes, device=performer.device)
+                faces = performer.tokenizer.detokenize(codes).cpu().numpy()
+        else:
+            assert portrait, "nothing to start from"
+            talk, faces = np.zeros(1, np.int64), _picture(portrait)[None]
+        if portrait:
+            # A page that shows a new character's picture sends it many times over. Left to go
+            # on from stillness the face stays still, so only the last of those is a past.
+            moved = np.flatnonzero((faces != faces[0]).any((1, 2)))
+            from_ = max(moved[0] - 1 if len(moved) else len(faces) - 1, len(faces) - c)
+            keep = np.arange(from_, len(faces))
+        else:  # it learned from whole pasts only, so the first frame is held
+            keep = np.r_[np.zeros(max(c - len(talk), 0), np.int64), np.arange(len(talk))[-c:]]
+        self.faces, self.before = self._ink(faces[keep])[None], talk[keep]
+        self.portrait = self._ink(_picture(portrait))[None] if portrait else None
+
+    def _ink(self, bits: np.ndarray) -> torch.Tensor:
+        return torch.tensor(bits, device=self.performer.device).float() * 2 - 1
 
     def plan(self, upto: int) -> None:
-        now, soon, who, talk = self.script.tracks(upto)
-        rows = np.stack([now, soon[:upto], sooner(soon, LATER)[:upto]], 1)
+        # The clocks look a little further than the frames that are wanted.
+        now, soon, who, talk = self.script.tracks(upto + LONGEST)
+        soon = np.stack([soon, sooner(soon, LATER)], 1)[: len(now)]
+        rows = np.concatenate([now[:, None], soon], 1)
         # What was on the page before is given the words of the message it was hearing, unless
         # the face was still speaking an earlier reply, whose words are gone.
         c = len(self.before)
-        at = np.arange(self.first - c, upto)
+        at = np.arange(self.first - c, len(now))
         rows, who = rows[at.clip(0)], who[at.clip(0)]
         rows[at < 0] = who[at < 0] = 0
         rows[:c][self.before > 0] = who[:c][self.before > 0] = 0
         self.rows, self.who = rows, who
         self.talk = np.r_[self.before, talk[self.first :]].astype(np.int64)
+        self.clocks = clocks(rows[:, 0], who, self.talk)
         self.states = torch.cat(self.script.states).to(self.performer.device)
 
     @torch.no_grad()
     def on(self, a: int, b: int) -> bytes:
-        device, c = self.performer.device, len(self.before)
-        a, b = a - self.first, b - self.first + c
+        device, n = self.performer.device, b - a
+        b += len(self.before) - self.first
+        a = b - n - self.faces.shape[1]  # where the faces it goes on from begin
 
         def one(x):
             return torch.as_tensor(x[a:b].astype(np.int64), device=device)[None]
 
-        with torch.autocast("cuda", torch.float16, enabled=str(device).startswith("cuda")):
-            new = self.model.roll(
-                self.faces, self.states[one(self.rows)], one(self.who), one(self.talk),
-                self.guide, generator=self.generator,
-            )  # fmt: skip
-        self.faces = torch.cat([self.faces, new], 1)[:, -c:]
+        more = {}
+        if self.portrait is not None:
+            more = {"portrait": self.portrait, "clocks": one(self.clocks)}
+        # In whole precision, which on a T4 is faster than half for a face at a time.
+        new = self.model.roll(
+            self.faces, self.states[one(self.rows)], one(self.who), one(self.talk),
+            self.guide, generator=self.generator, **more,
+        )  # fmt: skip
+        self.faces = torch.cat([self.faces, new], 1)[:, -self.model.cfg.context :]
         ink = (new[0] > 0).to(torch.uint8)
         codes = self.performer.tokenizer.tokenize(ink).cpu().numpy()
-        n = len(ink)
         return pack(codes, self.talk[b - n : b], np.zeros((n, len(MOOD))), ink.cpu().numpy())
+
+
+def _picture(bits: bytes) -> np.ndarray:
+    return np.unpackbits(np.frombuffer(bits, np.uint8)).reshape(32, 32)
 
 
 def _words(pieces: Iterator[str]) -> Iterator[str]:
