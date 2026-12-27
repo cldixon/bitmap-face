@@ -15,6 +15,8 @@
   const MS_PER_TOKEN = 180;
   /** The model is let go two minutes after its last request (modal_serve.py). */
   const AWAKE_MS = 110_000;
+  /** Shorter than any phone's keyboard, in CSS pixels. */
+  const KEYBOARD = 150;
   /** How much of the conversation the model is sent. Odd, so it starts with the user. */
   const REMEMBERED = 21;
 
@@ -233,13 +235,29 @@
 
     // iOS lays its keyboard over the page. Shrinking to what is left keeps the face in view.
     const viewport = window.visualViewport;
-    const fit = () => {
-      height = `${viewport!.height}px`;
-      window.scrollTo(0, 0);
+    const root = document.documentElement;
+    const touch = matchMedia("(pointer: coarse)");
+    let width = 0;
+    let tallest = 0;
+    const measure = () => {
+      if (width !== window.innerWidth) [width, tallest] = [window.innerWidth, 0];
+      // Zooming in is not a smaller page.
+      const left = viewport!.height * viewport!.scale;
+      tallest = Math.max(tallest, window.innerHeight, left);
+      // Browser bars come and go too, but none is this tall.
+      root.classList.toggle("typing", touch.matches && tallest - left > KEYBOARD);
+      return left;
     };
+    const fit = () => {
+      height = `${measure()}px`;
+      if (viewport!.scale === 1) window.scrollTo(0, 0);
+      follow();
+    };
+    if (viewport) measure();
     viewport?.addEventListener("resize", fit);
     return () => {
       viewport?.removeEventListener("resize", fit);
+      root.classList.remove("typing");
       stream?.abort();
       clearTimeout(dozing);
     };
@@ -261,19 +279,21 @@
     </div>
     <p class={["status", { error }]} role="status">{status}</p>
 
-    <select
-      aria-label="Version of the face"
-      value={version.id}
-      onchange={(e) => pick(e.currentTarget.value)}
-      disabled={writing !== null}
-    >
-      {#each VERSIONS.toReversed() as v}
-        <option value={v.id}>{v.name}</option>
-      {/each}
-    </select>
-    {#if version.portrait}
-      <Characters picked={character} onpick={become} disabled={writing !== null} />
-    {/if}
+    <div class="pickers">
+      <select
+        aria-label="Version of the face"
+        value={version.id}
+        onchange={(e) => pick(e.currentTarget.value)}
+        disabled={writing !== null}
+      >
+        {#each VERSIONS.toReversed() as v}
+          <option value={v.id}>{v.name}</option>
+        {/each}
+      </select>
+      {#if version.portrait}
+        <Characters picked={character} onpick={become} disabled={writing !== null} />
+      {/if}
+    </div>
   </section>
 
   <section class="chat">
@@ -320,7 +340,8 @@
     flex: 1;
   }
   .face {
-    --face: 224px;
+    /* Smaller on a short phone, in whole pixels of the face. */
+    --face: clamp(128px, round(down, 32svh, 32px), 224px);
     display: grid;
     place-items: center;
     min-height: var(--face);
@@ -335,10 +356,16 @@
     text-align: center;
     font-size: 0.8rem;
   }
+  .pickers {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
   .error {
     font-weight: bold;
   }
   select {
+    flex-shrink: 0;
     align-self: center;
     max-width: 100%;
     margin-bottom: 0.75rem;
@@ -361,6 +388,31 @@
     display: flex;
     gap: 0.5rem;
     padding-top: 0.75rem;
+  }
+  /* One above the other: what does not fit is taken from the chat, which scrolls. */
+  @media (max-width: 799.98px) {
+    .stage {
+      position: relative;
+      flex: none;
+    }
+    /* With the keyboard up, only the face, its status beside it, and the chat. */
+    :global(.typing) main {
+      padding-bottom: 0.5rem;
+    }
+    :global(.typing) .face {
+      --face: 128px;
+      margin-bottom: 0.5rem;
+    }
+    :global(.typing) .status {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: calc(50% - 4.5rem);
+      text-align: right;
+    }
+  }
+  :global(.typing) .pickers {
+    display: none;
   }
   /* Room for two halves: the chat on the left, and the face beside it. */
   @media (min-width: 800px) {
