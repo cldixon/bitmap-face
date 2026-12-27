@@ -402,6 +402,7 @@ The page offers every version of the face, listed in `bitmap_face/express/versio
 | Face 3.2 · Looks ahead | Face 3.1, reading 4.5 seconds ahead in its reply instead of 1.5 |
 | Dot 1.1 · Draws itself | A new line. One network reads Qwen's states and its own last eight seconds, and draws all 1,024 pixels of each picture, with no mood or face code in between. Learned from the same recordings, as drawn by `wide/` |
 | Dot 2 · Takes on a character | Dot 1.1 with a picture of who to be, more recordings, and the timing of the words. Each recording was drawn twice for it: as an ordinary face, and as one of 247 characters |
+| Dot 2.1 · Fewer glitches | Dot 2, trained a little more on its own takes with the stray pixels and flutter taken out, then averaged with Dot 2 to keep the acting. Fewer broken pictures, a slightly smaller range of head movement |
 
 Dot 1 is the same model before it was taught to draw in 8 passes instead of 64. That is too
 slow for the live chat, so it is only on the Compare page.
