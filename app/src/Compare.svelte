@@ -14,6 +14,8 @@
   /** A face's name, and the space around it, in pixels. */
   const LABEL = 20;
   const GAP = 8;
+  /** With more than fit the screen at this size, the page scrolls. */
+  const SMALLEST = 72;
 
   let { onsignedout }: { onsignedout: () => void } = $props();
 
@@ -47,7 +49,7 @@
   const columns = $derived(faces.length > 1 ? 2 : 1);
   const rows = $derived(Math.ceil(faces.length / columns));
   const size = $derived(
-    Math.floor(Math.max(72, Math.min((room.width - GAP * (columns - 1)) / columns, (room.height - GAP * (rows - 1)) / rows - LABEL, 384))),
+    Math.floor(Math.max(SMALLEST, Math.min((room.width - GAP * (columns - 1)) / columns, (room.height - GAP * (rows - 1)) / rows - LABEL, 384))),
   );
 
   const short = (name: string) => name.split(" · ")[0];
@@ -157,7 +159,7 @@
       {/each}
     </div>
 
-    <div class="stage" bind:clientWidth={room.width} bind:clientHeight={room.height}>
+    <div class="stage" style:min-height="{Math.max(144, rows * (SMALLEST + LABEL + GAP))}px" bind:clientWidth={room.width} bind:clientHeight={room.height}>
       <div class="faces" style:grid-template-columns="repeat({columns}, {size}px)" style:gap="{GAP}px">
         {#each faces as { made_by, name, key } (made_by)}
           <figure>
@@ -234,7 +236,6 @@
   }
   .stage {
     flex: 1 1 0;
-    min-height: 9rem;
   }
   .faces {
     display: grid;
