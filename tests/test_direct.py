@@ -1,9 +1,12 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
 
-from bitmap_face.direct.model import DirectConfig, DirectFace, cut, join
+from bitmap_face.direct.clocks import clocks
+from bitmap_face.direct.model import LONGEST, DirectConfig, DirectFace, cut, join
 from bitmap_face.direct.quick import QuickConfig, journey, quicken
 from bitmap_face.direct.train import TrainConfig, Windows, smudged, train, unpack
 
@@ -11,6 +14,8 @@ SMALL = DirectConfig(
     context=12, states=8, width=32, layers=1, heads=2, paint_width=32, paint_layers=1,
     paint_heads=2, ahead=6,
 )  # fmt: skip
+
+SECOND = replace(SMALL, portrait=True, clocks=True, turning=True)
 
 
 def recordings(n=4, long=60):
@@ -51,12 +56,12 @@ def test_windows_line_up_and_borrowed_words_differ():
     a = Windows(data, states, False, SMALL).draw(5, np.random.default_rng(3))
     data["start"], data["length"] = data["start"], data["length"]
     b = Windows(data, states, False, SMALL, "other").draw(5, np.random.default_rng(3))
-    assert torch.equal(a[0], b[0]) and not torch.equal(a[1], b[1])
+    assert torch.equal(a.faces, b.faces) and not torch.equal(a.words, b.words)
     # The faces are consecutive frames, and the words belong to the frame after each.
     row = next(
-        i for i in range(180) if (unpack(torch.as_tensor(data["bits"][i])) == a[0][0, 0]).all()
+        i for i in range(180) if (unpack(torch.as_tensor(data["bits"][i])) == a.faces[0, 0]).all()
     )
-    assert torch.equal(a[1][0, 0, 0], states[data["now"][row + 1]])
+    assert torch.equal(a.words[0, 0, 0], states[data["now"][row + 1]])
 
 
 def test_training_runs_and_a_saved_face_acts(tmp_path):
@@ -138,3 +143,71 @@ def test_a_face_for_whole_states_is_the_same_face():
     assert torch.allclose(
         model.read(past, short, one, one), model.whole(basis).read(past, whole, one, one), atol=1e-4
     )
+
+
+def test_clocks_count_to_the_nearest_event_inside_the_segment():
+    rng = np.random.default_rng(1)
+    start, length = np.array([0, 70, 110]), np.array([70, 40, 90])
+    now = np.repeat(np.arange(100), rng.integers(1, 9, 100))[:200]
+    who, talk = (now % 3).astype(np.uint8), np.repeat(rng.random(20) < 0.5, 10)
+    got = clocks(now, who, talk, start, length)
+    for a, n in zip(start, length):
+        for t in range(n):
+            g = a + t
+            began = [k for k in range(a, g + 1) if now[k] and (k == 0 or now[k] != now[k - 1])]
+            comes = [k for k in range(g + 1, a + n) if now[k] != now[k - 1] and who[k] == 1]
+            flips = [k for k in range(a + 1, a + n) if talk[k] != talk[k - 1]]
+            want = [
+                g - began[-1] if began else LONGEST,
+                comes[0] - g if comes else LONGEST,
+                min([k - g for k in flips if k > g], default=LONGEST),
+                min([g - k for k in flips if k <= g], default=LONGEST),
+            ]
+            assert got[g].tolist() == [min(x, LONGEST) for x in want], (g, got[g], want)
+
+
+def test_a_face_can_start_from_one_picture_as_from_a_long_past():
+    model = DirectFace(SECOND).eval()
+    past, words = torch.randn(1, 12, 32, 32), torch.randn(1, 12, 3, 8)
+    one, ticks = torch.ones(1, 12, dtype=torch.long), torch.randint(0, LONGEST, (1, 12, 4))
+    shown = torch.randn(1, 32, 32)
+    whole = model.read(past, words, one, one, ticks, shown)
+    first = model.read(past[:, :1], words[:, :1], one[:, :1], one[:, :1], ticks[:, :1], shown)
+    assert torch.allclose(whole[:, :1], first, atol=1e-5)
+    assert not torch.allclose(whole, model.read(past, words, one, one, ticks), atol=1e-3)
+
+
+def test_each_character_comes_with_its_own_portrait():
+    data, states = recordings()
+    data["later"], long = data["soon"], len(data["now"])
+    rng = np.random.default_rng(5)
+    data["bits"] = np.concatenate([data["bits"], rng.integers(0, 256, (long, 128), np.uint8)])
+    data["portraits"] = rng.integers(0, 256, (2, 4, 128)).astype(np.uint8)
+    scene = Windows(data, states, False, SECOND, take=1).draw(8, rng)
+    pictures = unpack(torch.as_tensor(data["bits"][long:]))
+    for face, shown in zip(scene.faces, scene.portrait):
+        at = int((pictures == face[0]).all((1, 2)).nonzero()[0, 0])
+        assert torch.equal(shown, unpack(torch.as_tensor(data["portraits"][1, at // 60])))
+
+
+def test_the_second_dot_trains_quickens_and_acts(tmp_path):
+    data, states = recordings()
+    data["bits"] = np.concatenate([data["bits"], 255 - data["bits"]])
+    data["portraits"] = np.stack([data["bits"][data["start"]], data["bits"][240 + data["start"]]])
+    data["share"], data["weight"] = [0.4, 0.6], np.array([1.0, 0.5, 1.0, 1.0])
+    cfg = TrainConfig(minutes=0.03, batch=4, faces=2, every=10**9, muon=1e-3)
+    log = train(data, states, SECOND, cfg, tmp_path)
+    assert np.isfinite([log[-1]["told_1"], log[-1]["take1_told_1"]]).all()
+    slow, _ = DirectFace.load(tmp_path / "direct.pt")
+    quicken(
+        slow, data, states, QuickConfig(minutes=0.03, batch=4, strides=2, passes=4, every=10**9),
+        tmp_path / "quick",
+    )  # fmt: skip
+    b, n = 2, 4
+    words, one = torch.randn(b, 1 + n, 3, 8), torch.ones(b, 1 + n, dtype=torch.long)
+    ticks, shown = torch.zeros(b, 1 + n, 4, dtype=torch.long), torch.ones(b, 32, 32)
+    for model in (slow, DirectFace.load(tmp_path / "quick" / "direct.pt")[0]):
+        out = model.roll(
+            shown[:, None], words, one, one, guide=2.0, passes=2, clocks=ticks, portrait=shown
+        )
+        assert out.shape == (b, n, 32, 32) and set(out.unique().tolist()) <= {-1.0, 1.0}

@@ -17,6 +17,13 @@ The painter is also asked for faces further ahead than the next one. The next fa
 nearly all in the last one. What someone is saying shows over seconds, and without this
 the trunk has little reason to listen.
 
+From Dot 2 on, three things more, each switched on in the config. A `portrait` is one
+picture of the character: the painter sees it beside the last face, so an eye that has been
+shut for a while, or a pair of glasses, is drawn back as it was, and any picture can be asked
+to act. `clocks` say how long ago this word and this turn began and how soon the next do, so
+the mouth need not guess. `turning` positions in time are relative, so a face can start from
+a single picture as well as from eight seconds of past.
+
 Settling a face well takes about 64 passes, too slow to keep up live. `quick.py` teaches a
 copy of the painter to make the same journey in a few long strides, `guide` included.
 """
@@ -34,6 +41,8 @@ from torch.nn import functional as F
 PATCH, SIDE = 4, 8
 QUIET, TALKING, UNTOLD = 0, 1, 2
 WORDS = 3  # now, soon, later
+CLOCKS = 4  # frames since this word began, until their next, until and since their turn changes
+LONGEST = 23  # frames that a clock counts to; the value after it stands for not told
 
 
 @dataclass
@@ -48,6 +57,9 @@ class DirectConfig:
     paint_heads: int = 4
     ahead: int = 60  # furthest frame ahead that the painter is asked for
     noise: float = 2.0  # spread of the noise a face starts from; pixels are -1 and 1
+    portrait: bool = False  # shown a picture of the character
+    clocks: bool = False  # told the timing of words and turns
+    turning: bool = False  # positions in time by rotation, not learned one by one
     strides: int = 0  # passes that a quick painter was taught to draw in; 0 for one that was not
 
 
@@ -65,18 +77,29 @@ def waves(x: torch.Tensor, width: int, most: float) -> torch.Tensor:
     return torch.cat([(x[:, None] * f).sin(), (x[:, None] * f).cos()], 1)
 
 
+def turned(x: torch.Tensor) -> torch.Tensor:
+    """Rotate (b, heads, t, w) by its place in time, so attention sees only how far apart."""
+    t, half = x.shape[2], x.shape[3] // 2
+    speed = 1000.0 ** (-torch.arange(half, device=x.device) / half)
+    angle = torch.arange(t, device=x.device)[:, None] * speed
+    a, b = x[..., :half], x[..., half:]
+    sin, cos = angle.sin().to(x.dtype), angle.cos().to(x.dtype)
+    return torch.cat([a * cos - b * sin, a * sin + b * cos], -1)
+
+
 class Attention(nn.Module):
-    def __init__(self, width: int, heads: int, causal: bool):
+    def __init__(self, width: int, heads: int, causal: bool, turning: bool = False):
         super().__init__()
-        self.heads, self.causal = heads, causal
+        self.heads, self.causal, self.turning = heads, causal, turning
         self.qkv, self.out = nn.Linear(width, 3 * width), nn.Linear(width, width)
 
     def forward(self, x):
         b, t, w = x.shape
         q, k, v = self.qkv(x).view(b, t, 3, self.heads, w // self.heads).unbind(2)
-        a = F.scaled_dot_product_attention(
-            q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), is_causal=self.causal
-        )
+        q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+        if self.turning:
+            q, k = turned(q), turned(k)
+        a = F.scaled_dot_product_attention(q, k, v, is_causal=self.causal)
         return self.out(a.transpose(1, 2).reshape(b, t, w))
 
 
@@ -85,10 +108,10 @@ def feed(width: int) -> nn.Sequential:
 
 
 class TimeBlock(nn.Module):
-    def __init__(self, width: int, heads: int):
+    def __init__(self, width: int, heads: int, turning: bool = False):
         super().__init__()
         self.n1, self.n2 = nn.LayerNorm(width), nn.LayerNorm(width)
-        self.attend, self.mlp = Attention(width, heads, True), feed(width)
+        self.attend, self.mlp = Attention(width, heads, True, turning), feed(width)
 
     def forward(self, x):
         x = x + self.attend(self.n1(x))
@@ -120,8 +143,15 @@ class DirectFace(nn.Module):
         self.see = nn.Sequential(nn.Linear(1024, w), nn.GELU(), nn.Linear(w, w))
         self.hear = nn.ModuleList(nn.Linear(cfg.states, w) for _ in range(WORDS))
         self.talk, self.who = nn.Embedding(3, w), nn.Embedding(3, w)
-        self.when = nn.Embedding(cfg.context, w)
-        self.trunk = nn.ModuleList(TimeBlock(w, cfg.heads) for _ in range(cfg.layers))
+        if not cfg.turning:
+            self.when = nn.Embedding(cfg.context, w)
+        if cfg.clocks:
+            self.clock = nn.Embedding(CLOCKS * (LONGEST + 2), w)
+        if cfg.portrait:
+            self.know = nn.Sequential(nn.Linear(1024, w), nn.GELU(), nn.Linear(w, w))
+            self.model_patch = nn.Linear(PATCH**2, p)
+            self.model_where = nn.Parameter(torch.randn(SIDE**2, p) * 0.02)
+        self.trunk = nn.ModuleList(TimeBlock(w, cfg.heads, cfg.turning) for _ in range(cfg.layers))
         self.settle = nn.LayerNorm(w)
         self.brief = nn.Linear(w, p)
         self.patch = nn.Linear(2 * PATCH**2, p)  # the noisy patch beside the last face's
@@ -146,22 +176,33 @@ class DirectFace(nn.Module):
             nn.init.zeros_(m.weight)
             nn.init.zeros_(m.bias)
 
-    def read(self, past, words, who, talk) -> torch.Tensor:
+    def read(self, past, words, who, talk, clocks=None, portrait=None) -> torch.Tensor:
         """
         `past` (b, t, 32, 32) faces in -1 (white) .. 1 (black). For the frame after each:
         `words` (b, t, 3, states), all zero where there is no word or none is told, and
-        `who` and `talk` (b, t). -> (b, t, width)
+        `who` and `talk` (b, t), and `clocks` (b, t, 4), None if not told. `portrait` is
+        (b, 32, 32), all zero for none. -> (b, t, width)
         """
         x = self.see(past.flatten(2)) + self.talk(talk) + self.who(who)
         for i, one in enumerate(self.hear):
             state = words[:, :, i]
             x = x + one(state / self.loud) * (state != 0).any(-1, keepdim=True)
-        x = x + self.when.weight[-x.shape[1] :]
+        if not self.cfg.turning:
+            x = x + self.when.weight[-x.shape[1] :]
+        if self.cfg.clocks:
+            if clocks is None:
+                clocks = torch.full((*talk.shape, CLOCKS), LONGEST + 1, device=x.device)
+            row = torch.arange(CLOCKS, device=x.device) * (LONGEST + 2)
+            x = x + self.clock(clocks + row).sum(2)
+        if self.cfg.portrait:
+            if portrait is None:
+                portrait = torch.zeros_like(past[:, 0])
+            x = x + self.know(portrait.flatten(1))[:, None]
         for block in self.trunk:
             x = block(x)
         return self.settle(x)
 
-    def paint(self, noisy, t, last, moment, ahead, lean=None) -> torch.Tensor:
+    def paint(self, noisy, t, last, moment, ahead, lean=None, portrait=None) -> torch.Tensor:
         """
         (n, 32, 32) part face, part noise, with share `t` (n,) of face; the `last` face; the
         trunk's (n, width); how many frames `ahead` -> its guess at the clean face.
@@ -173,22 +214,30 @@ class DirectFace(nn.Module):
             told = told + self.lean(torch.zeros_like(moment) if lean is None else lean)
         told = F.silu(told)
         x = self.patch(torch.cat([cut(noisy), cut(last)], -1)) + self.where
+        if self.cfg.portrait:  # its patches sit beside the drawing's, to be looked at
+            shown = torch.zeros_like(last) if portrait is None else portrait
+            x = torch.cat([x, self.model_patch(cut(shown)) + self.model_where], 1)
         for block in self.painter:
             x = block(x, told)
+        x = x[:, : SIDE**2]
         shift, scale = self.last_turn(told)[:, None].chunk(2, -1)
         # What it draws is a change to the last face.
         return join(self.ink(self.last(x) * (1 + scale) + shift)) + last
 
-    def loss(self, face, last, moment, ahead, generator=None) -> torch.Tensor:
+    def loss(self, face, last, moment, ahead, generator=None, portrait=None) -> torch.Tensor:
         """(n,) errors, on the scale of the step from noise to face."""
         t = torch.sigmoid(torch.randn(len(face), device=face.device, generator=generator) - 0.8)
         mix = t[:, None, None]
         noise = self.cfg.noise * torch.randn(face.shape, device=face.device, generator=generator)
-        guess = self.paint(mix * face + (1 - mix) * noise, t, last, moment, ahead).float()
+        noisy = mix * face + (1 - mix) * noise
+        guess = self.paint(noisy, t, last, moment, ahead, None, portrait).float()
         return ((guess - face) ** 2).mean((1, 2)) / (1 - t).clamp(min=0.1) ** 2
 
     @torch.no_grad()
-    def draw(self, last, moment, untold=None, guide=1.0, passes=8, bend=1.0, generator=None):
+    def draw(
+        self, last, moment, untold=None, guide=1.0, passes=8, bend=1.0, generator=None,
+        portrait=None,
+    ):  # fmt: skip
         """(n, width) moments -> (n, 32, 32) of -1 and 1. `untold` is the moment without words. A
         `bend` above 1 spends more of the passes on the early ones, where the face is decided.
         A quick painter follows `guide` within its one pass, and always draws in its strides.
@@ -204,18 +253,21 @@ class DirectFace(nn.Module):
         at = [(i / passes) ** bend for i in range(passes + 1)]
         for now, after in pairwise(at):
             t = torch.full((n,), now, device=dev)
-            clean = self.paint(x, t, last, moment, ahead, lean).float()
+            clean = self.paint(x, t, last, moment, ahead, lean, portrait).float()
             if untold is not None and guide != 1:
-                plain = self.paint(x, t, last, untold, ahead).float()
+                plain = self.paint(x, t, last, untold, ahead, None, portrait).float()
                 clean = plain + guide * (clean - plain)
             x = x + (clean - x) * (after - now) / (1 - now)
         return torch.where(x > 0, 1.0, -1.0)
 
     @torch.no_grad()
-    def roll(self, start, words, who, talk, guide=1.0, passes=8, bend=1.0, generator=None):
+    def roll(
+        self, start, words, who, talk, guide=1.0, passes=8, bend=1.0, generator=None,
+        clocks=None, portrait=None,
+    ):  # fmt: skip
         """
         Continue `start` (b, s, 32, 32) by n faces. `words` (b, s + n, 3, states), `who`
-        and `talk` (b, s + n) are per displayed frame. -> (b, n, 32, 32) of -1 and 1.
+        and `talk` (b, s + n), and `clocks`, are per displayed frame. -> (b, n, 32, 32) of -1 and 1.
         """
         self.eval()
         seq, s, c = start, start.shape[1], self.cfg.context
@@ -223,13 +275,16 @@ class DirectFace(nn.Module):
             a, b = max(0, s + i - c), s + i
             seen = seq[:, a:b]
             said, whose, speaks = (x[:, a + 1 : b + 1] for x in (words, who, talk))
+            ticks = None if clocks is None else clocks[:, a + 1 : b + 1]
             if guide == 1:
-                moment, plain = self.read(seen, said, whose, speaks)[:, -1], None
+                moment, plain = self.read(seen, said, whose, speaks, ticks, portrait)[:, -1], None
             else:  # with the words and without, side by side
                 seen, whose, speaks = (torch.cat([x, x]) for x in (seen, whose, speaks))
                 said = torch.cat([said, torch.zeros_like(said)])
-                moment, plain = self.read(seen, said, whose, speaks)[:, -1].chunk(2)
-            new = self.draw(seq[:, -1], moment, plain, guide, passes, bend, generator)
+                ticks, shown = (None if x is None else torch.cat([x, x]) for x in (ticks, portrait))
+                both = self.read(seen, said, whose, speaks, ticks, shown)[:, -1]
+                moment, plain = both.chunk(2)
+            new = self.draw(seq[:, -1], moment, plain, guide, passes, bend, generator, portrait)
             seq = torch.cat([seq, new[:, None]], 1)
         return seq[:, s:]
 

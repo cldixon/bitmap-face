@@ -31,7 +31,7 @@ image = (
     .add_local_python_source("bitmap_face")
 )
 common = dict(
-    image=image, gpu=GPU, cpu=2, memory=16384, volumes={MOUNT: volume},
+    image=image, gpu=GPU, cpu=2, memory=int(os.environ.get("BITMAP_FACE_MEMORY", "16384")), volumes={MOUNT: volume},
     scaledown_window=2, max_containers=1, retries=0,
 )  # fmt: skip
 
@@ -85,11 +85,94 @@ def prepare(data: str, tokenizer: str):
     )
 
 
-def load_states():
+PARTS = 40
+
+
+@app.function(
+    image=image, cpu=1, memory=3072, volumes={MOUNT: volume}, timeout=60 * 60,
+    max_containers=PARTS, scaledown_window=2,
+)  # fmt: skip
+def draw_part(part: int, folder: str) -> tuple[int, float]:
+    """
+    Every PARTS-th recording of `folder`/tracks.npz, drawn twice: as an ordinary person and as
+    one of the cast. Recordings of held-out people get the drawings nobody trains on.
+    """
+    import numpy as np
+
+    from bitmap_face.direct.cast import cast, member, ordinary
+
+    began, where = time.time(), Path(MOUNT) / folder
+    with np.load(where / "tracks.npz") as z:
+        steps, low, size = z["knobs"], z["low"], z["size"]
+        start, length, held = z["start"], z["length"], z["held"]
+    mine = np.arange(part, len(start), PARTS)
+    bits = np.empty((2, length[mine].sum(), 128), np.uint8)
+    portraits, at = np.empty((2, len(mine), 128), np.uint8), 0
+    for i, j in enumerate(mine):
+        rng = np.random.default_rng([7, j])
+        moving = low + steps[start[j] : start[j] + length[j]] * size
+        some = cast(bool(held[j]))
+        for take, who in enumerate((ordinary(rng), member(some[rng.integers(len(some))], rng))):
+            drawn = who.act(moving.astype(np.float32)).reshape(length[j], -1)
+            bits[take, at : at + length[j]] = np.packbits(drawn, axis=1)
+            portraits[take, i] = np.packbits(who.portrait())
+        at += length[j]
+    np.savez(where / f"drawn_{part:02}.npz", bits=bits, portraits=portraits)
+    volume.commit()
+    return at, time.time() - began
+
+
+@app.local_entrypoint()
+def draw_cast(folder: str, tracks: str = ""):
+    if tracks:
+        with volume.batch_upload(force=True) as up:
+            up.put_file(tracks, f"{folder}/tracks.npz")
+    done = list(draw_part.map(range(PARTS), kwargs={"folder": folder}))
+    print(sum(n for n, _ in done), "faces twice,", round(sum(t for _, t in done) / 3600, 2), "h")
+
+
+def load_drawn(folder: str) -> dict:
+    """The tracks of `folder` with every take of its pictures."""
+    import numpy as np
+
+    where = Path(MOUNT) / folder
+    with np.load(where / "tracks.npz") as z:
+        data = {k: z[k] for k in z.files if k != "knobs"}
+    long, n = len(data["now"]), len(data["start"])
+    data["bits"] = np.empty((2 * long, 128), np.uint8)
+    data["portraits"] = np.empty((2, n, 128), np.uint8)
+    for part in range(PARTS):
+        with np.load(where / f"drawn_{part:02}.npz") as z:
+            bits, portraits = z["bits"], z["portraits"]
+        mine, at = np.arange(part, n, PARTS), 0
+        data["portraits"][:, mine] = portraits
+        for j in mine:
+            a, m = data["start"][j], data["length"][j]
+            for take in (0, 1):
+                data["bits"][take * long + a :][:m] = bits[take, at : at + m]
+            at += m
+    return data
+
+
+def load_data(folder: str) -> dict:
+    """What `train` takes: Dot 1's pictures, or those that `draw_cast` made in `folder`."""
+    import numpy as np
+
+    if folder:
+        return load_drawn(folder)
+    with np.load(f"{MOUNT}/direct.npz") as z:
+        data = {k: z[k] for k in z.files if k != "codes"}
+    data["bits"] = np.load(f"{MOUNT}/direct_bits.npy")
+    return data
+
+
+def load_states(folder: str = ""):
+    """One row a word. `folder`'s recordings also use the rows read for the later role-plays."""
     import numpy as np
     import torch
 
-    disks = [np.load(p, mmap_mode="r") for p in sorted(Path(MOUNT).glob("words_all_states_*.npy"))]
+    names = ["words_all_states_*.npy", *(["words_mix3_states_*.npy"] if folder else [])]
+    disks = [np.load(p, mmap_mode="r") for n in names for p in sorted(Path(MOUNT).glob(n))]
     states = torch.zeros(sum(map(len, disks)), disks[0].shape[1], dtype=torch.float16).cuda()
     at = 0
     for disk in disks:
@@ -104,17 +187,14 @@ def load_states():
     timeout=int((float(os.environ.get("BITMAP_FACE_MINUTES", "5")) + MARGIN_MINUTES) * 60),
     **(common | {"max_containers": 2}),
 )
-def fit(name: str, model: dict, options: dict) -> dict:
-    import numpy as np
+def fit(name: str, model: dict, options: dict, folder: str = "") -> dict:
 
     from bitmap_face.direct.model import DirectConfig
     from bitmap_face.direct.train import TrainConfig, train
 
     began = time.time()
-    with np.load(f"{MOUNT}/direct.npz") as z:
-        data = {k: z[k] for k in z.files if k != "codes"}
-    data["bits"] = np.load(f"{MOUNT}/direct_bits.npy")
-    states = load_states()
+    data = load_data(folder)
+    states = load_states(folder)
     print("ready after", round(time.time() - began), "s", tuple(states.shape), flush=True)
     log = train(
         data, states, DirectConfig(**model), TrainConfig(**options),
@@ -128,19 +208,16 @@ def fit(name: str, model: dict, options: dict) -> dict:
     timeout=int((float(os.environ.get("BITMAP_FACE_MINUTES", "5")) + MARGIN_MINUTES) * 60),
     **common,
 )
-def hurry(teacher: str, name: str, options: dict) -> dict:
+def hurry(teacher: str, name: str, options: dict, folder: str = "") -> dict:
     """Teach a copy of the run `teacher` to draw in fewer passes."""
-    import numpy as np
 
     from bitmap_face.direct.model import DirectFace
     from bitmap_face.direct.quick import QuickConfig, quicken
 
     began = time.time()
-    with np.load(f"{MOUNT}/direct.npz") as z:
-        data = {k: z[k] for k in z.files if k != "codes"}
-    data["bits"] = np.load(f"{MOUNT}/direct_bits.npy")
+    data = load_data(folder)
     model, _ = DirectFace.load(f"{MOUNT}/runs/direct-{teacher}/direct.pt", "cuda")
-    states = load_states()
+    states = load_states(folder)
     print("ready after", round(time.time() - began), "s", flush=True)
     log = quicken(
         model, data, states, QuickConfig(**options),
@@ -151,19 +228,20 @@ def hurry(teacher: str, name: str, options: dict) -> dict:
 
 
 @app.local_entrypoint()
-def quick(teacher: str, name: str, minutes: float = 2.0, options: str = "{}"):
+def quick(teacher: str, name: str, minutes: float = 2.0, options: str = "{}", folder: str = ""):
     limit = float(os.environ.get("BITMAP_FACE_MINUTES", "5"))
     if minutes > limit:
         raise SystemExit(f"set BITMAP_FACE_MINUTES to at least {minutes}: it is the hard stop")
-    call = hurry.spawn(teacher, name, {"minutes": minutes, **json.loads(options)})
+    call = hurry.spawn(teacher, name, {"minutes": minutes, **json.loads(options)}, folder)
     print(f"started {call.object_id}")
 
 
 @app.function(timeout=10 * 60, **common)
-def perform(name: str, takes: list[dict]) -> list:
+def perform(name: str, takes: list[dict], folder: str = "") -> list:
     """
     Act takes out: `start` bits (b, s, 128), `who`, `talk`, `guide`, `passes`, `bend`, `seed`, and
     `words` (b, s + n, 3, states), or `rows` (b, s + n, 3) of the recordings' states.
+    Dot 2 also takes `clocks` (b, s + n, 4) and `portrait` bits (b, 128).
     """
     import numpy as np
     import torch
@@ -172,32 +250,35 @@ def perform(name: str, takes: list[dict]) -> list:
     from bitmap_face.direct.train import unpack
 
     model, _ = DirectFace.load(f"{MOUNT}/runs/direct-{name}/direct.pt", "cuda")
-    states = load_states() if any("rows" in t for t in takes) else None
+    states = load_states(folder) if any("rows" in t for t in takes) else None
     out = []
     for t in takes:
         put = {k: torch.as_tensor(np.asarray(t[k])).cuda() for k in ("start", "who", "talk")}
         rows = torch.as_tensor(t["rows"]).long().cuda() if "rows" in t else None
         put["words"] = states[rows] if rows is not None else torch.as_tensor(t["words"]).cuda()
+        ticks = torch.as_tensor(t["clocks"]).cuda().long() if "clocks" in t else None
+        shown = unpack(torch.as_tensor(t["portrait"]).cuda()) if "portrait" in t else None
         with torch.autocast("cuda", dtype=torch.bfloat16):
             faces = model.roll(
                 unpack(put["start"]), put["words"].float(), put["who"].long(), put["talk"].long(),
                 t["guide"], t["passes"], t.get("bend", 1.0), torch.Generator("cuda").manual_seed(t["seed"]),
+                ticks, shown,
             )  # fmt: skip
         out.append(np.packbits((faces > 0).flatten(2).cpu().numpy(), axis=-1))
     return out
 
 
 @app.local_entrypoint()
-def main(name: str, minutes: float = 2.0, model: str = "{}", options: str = "{}"):
+def main(name: str, minutes: float = 2.0, model: str = "{}", options: str = "{}", folder: str = ""):
     limit = float(os.environ.get("BITMAP_FACE_MINUTES", "5"))
     if minutes > limit:
         raise SystemExit(f"set BITMAP_FACE_MINUTES to at least {minutes}: it is the hard stop")
-    call = fit.spawn(name, json.loads(model), {"minutes": minutes, **json.loads(options)})
+    call = fit.spawn(name, json.loads(model), {"minutes": minutes, **json.loads(options)}, folder)
     print(f"started {call.object_id}")
 
 
 @app.function(timeout=10 * 60, **common)
-def compare_words(name: str, windows: int = 6144) -> dict:
+def compare_words(name: str, windows: int = 6144, folder: str = "") -> dict:
     """
     Errors (windows, horizons) of a trained run on held-out people, given their own words,
     words borrowed from elsewhere at the same times, and none. The noise is the same for all.
@@ -209,28 +290,27 @@ def compare_words(name: str, windows: int = 6144) -> dict:
     from bitmap_face.direct.train import HORIZONS, LATER, Windows
     from bitmap_face.motion.mood import sooner
 
-    with np.load(f"{MOUNT}/direct.npz") as z:
-        data = {k: z[k] for k in z.files if k != "codes"}
-    data["bits"] = np.load(f"{MOUNT}/direct_bits.npy")
+    data = load_data(folder)
     data["later"] = sooner(data["soon"], LATER, data["start"], data["length"])
     model, _ = DirectFace.load(f"{MOUNT}/runs/direct-{name}/direct.pt", "cuda")
-    states, c, batch = load_states(), model.cfg.context, 128
+    states, c, batch = load_states(folder), model.cfg.context, 128
     noise, out = torch.Generator("cuda"), {}
     for hear in ("own", "other", "none"):
         held = Windows(data, states, True, model.cfg, "other" if hear == "other" else "own")
         rows = []
         for b in range(windows // batch):
-            faces, words, who, talk = held.draw(batch, np.random.default_rng(b))
-            words = words * (hear != "none")
+            s = held.draw(batch, np.random.default_rng(b))
+            faces, words = s.faces, s.words * (hear != "none")
             with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
-                moment = model.read(faces[:, :c], words, who, talk)[:, -1]
+                moment = model.read(faces[:, :c], words, s.who, s.talk, s.clocks, s.portrait)[:, -1]
                 errors = []
                 for h in HORIZONS:
                     noise.manual_seed(100 * b + h)
                     ahead = torch.full((batch,), h, device="cuda")
                     now = faces[:, c - 1 + h]
                     draws = [
-                        model.loss(now, faces[:, c - 1], moment, ahead, noise) for _ in range(6)
+                        model.loss(now, faces[:, c - 1], moment, ahead, noise, s.portrait)
+                        for _ in range(6)
                     ]
                     errors.append(torch.stack(draws).mean(0))
             rows.append(torch.stack(errors, 1).float().cpu().numpy())

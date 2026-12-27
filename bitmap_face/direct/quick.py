@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from bitmap_face.direct.clocks import clocks
 from bitmap_face.direct.model import DirectConfig, DirectFace
 from bitmap_face.direct.train import LATER, Windows, smudged
 from bitmap_face.motion.mood import sooner
@@ -47,15 +48,20 @@ class QuickConfig:
 
 
 @torch.no_grad()
-def journey(paint, noise, last, told, untold, guide, passes: int, strides: int) -> torch.Tensor:
+def journey(
+    paint, noise, last, told, untold, guide, passes: int, strides: int, portrait=None
+) -> torch.Tensor:
     """Where the slow painter is before the first stride and after each: (strides + 1, n, 32, 32)."""
     n = len(noise)
     ahead = torch.ones(2 * n, dtype=torch.long, device=noise.device)
     twice, moments = torch.cat([last, last]), torch.cat([told, untold])
+    shown = None if portrait is None else torch.cat([portrait, portrait])
     x, stops, g = noise, [noise], guide[:, None, None]
     for i in range(passes):
         t = torch.full((2 * n,), i / passes, device=noise.device)
-        clean, plain = paint(torch.cat([x, x]), t, twice, moments, ahead).float().chunk(2)
+        clean, plain = (
+            paint(torch.cat([x, x]), t, twice, moments, ahead, None, shown).float().chunk(2)
+        )
         x = x + (plain + g * (clean - plain) - x) / (passes - i)
         if (i + 1) % (passes // strides) == 0:
             stops.append(x)
@@ -74,12 +80,14 @@ def lessons(stops: torch.Tensor):
     return stops[:-1].flatten(0, 1), t, aim.flatten(0, 1)
 
 
-def moments(model, faces, words, who, talk, at):
+def moments(model, past, scene, at):
     """The trunk's view of the moments `at`, with the words and without, and the last faces."""
-    row = torch.arange(len(faces), device=faces.device)
-    told = model.read(faces, words, who, talk)[row, at].float()
-    untold = model.read(faces, torch.zeros_like(words), who, talk)[row, at].float()
-    return told, untold, faces[row, at]
+    row, words = torch.arange(len(past), device=past.device), scene.words
+    told, untold = (
+        model.read(past, w, scene.who, scene.talk, scene.clocks, scene.portrait)[row, at].float()
+        for w in (words, torch.zeros_like(words))
+    )
+    return told, untold, past[row, at]
 
 
 @torch.no_grad()
@@ -92,15 +100,15 @@ def compare(slow, quick, windows: Windows, cfg: QuickConfig, batches: int) -> di
     for g in (1.0, cfg.guide):
         rng, seed = np.random.default_rng(1), torch.Generator(dev)
         for b in range(batches):
-            faces, words, who, talk = windows.draw(cfg.batch, rng)
+            s = windows.draw(cfg.batch, rng)
             at = torch.full((cfg.batch,), c - 1, device=dev)
-            told, untold, last = moments(slow, faces[:, :c], words, who, talk, at)
+            told, untold, last = moments(slow, s.faces[:, :c], s, at)
             drawn = {}
             for name, m, n in (
                 ("slow", slow, cfg.passes), ("cut", slow, cfg.strides), ("quick", quick, 0)
             ):  # fmt: skip
                 seed.manual_seed(b)
-                drawn[name] = m.draw(last, told, untold, g, n, generator=seed)
+                drawn[name] = m.draw(last, told, untold, g, n, generator=seed, portrait=s.portrait)
             for name, x in drawn.items():
                 moved = (x != last).any(-1).any(-1).float().mean().item()
                 out.setdefault(f"{name}_moves_{g:g}", []).append(moved)
@@ -122,15 +130,17 @@ def quicken(
     rng, dev = np.random.default_rng(cfg.seed), states.device
     data = dict(data)
     data["later"] = sooner(data["soon"], LATER, data["start"], data["length"])
+    data["bits"] = torch.as_tensor(data["bits"], device=dev)  # one copy for every `Windows`
+    data["clocks"] = clocks(data["now"], data["who"], data["talk"], data["start"], data["length"])
     fit, held = (Windows(data, states, h, slow.cfg) for h in (False, True))
     slow = slow.eval().requires_grad_(False)
     model = DirectFace(replace(DirectConfig(**asdict(slow.cfg)), strides=cfg.strides)).to(dev)
     missing, extra = model.load_state_dict(slow.state_dict(), strict=False)
     if extra or any(not k.startswith("lean.") for k in missing):
         raise ValueError(f"weights do not line up: {missing} {extra}")
-    trunk = (model.see, model.hear, model.talk, model.who, model.when, model.trunk, model.settle)
-    for part in trunk:
-        part.requires_grad_(False)
+    for name in ("see", "hear", "talk", "who", "when", "clock", "know", "trunk", "settle"):
+        if hasattr(model, name):
+            getattr(model, name).requires_grad_(False)
     learns = [p for p in model.parameters() if p.requires_grad]
     best = copy.deepcopy(model).requires_grad_(False)
     kept = [q for p, q in zip(model.parameters(), best.parameters()) if p.requires_grad]
@@ -161,8 +171,8 @@ def quicken(
             scale = min(1, (step + 1) / cfg.warmup)
             for g in opt.param_groups:
                 g["lr"] = cfg.lr * scale * (0.02 + 0.98 * (1 + math.cos(math.pi * done)) / 2)
-            faces, words, who, talk = fit.draw(cfg.batch, rng)
-            b, past = cfg.batch, faces[:, :c]
+            s = fit.draw(cfg.batch, rng, 0.25)
+            b, past = cfg.batch, s.faces[:, :c]
             rate = (torch.rand(b, 1, 1, 1, device=dev) * 2 - 1).clamp(min=0) * cfg.specks
             past = torch.where(torch.rand_like(past) < rate, -past, past)
             past = smudged(past, cfg.smudges)
@@ -172,14 +182,22 @@ def quicken(
             noise = slow.cfg.noise * torch.randn(b, 32, 32, device=dev)
             with amp:
                 with torch.no_grad():
-                    told, untold, last = moments(slow, past, words, who, talk, at)
+                    told, untold, last = moments(slow, past, s, at)
                     lean = (told - untold) * (guide[:, None] - 1)
-                    stops = journey(walk, noise, last, told, untold, guide, cfg.passes, cfg.strides)
+                    stops = journey(
+                        walk, noise, last, told, untold, guide, cfg.passes, cfg.strides, s.portrait
+                    )
                     x, t, aim = lessons(stops)
                 k = cfg.strides
                 ahead = torch.ones(k * b, dtype=torch.long, device=dev)
                 guess = paint(
-                    x, t, last.repeat(k, 1, 1), told.repeat(k, 1), ahead, lean.repeat(k, 1)
+                    x,
+                    t,
+                    last.repeat(k, 1, 1),
+                    told.repeat(k, 1),
+                    ahead,
+                    lean.repeat(k, 1),
+                    s.portrait.repeat(k, 1, 1),
                 )
             error = (guess.float() - aim).square().mean((1, 2))
             loss = (error / (1 - t) ** 2).mean()
