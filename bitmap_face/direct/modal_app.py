@@ -238,6 +238,44 @@ def quick(teacher: str, name: str, minutes: float = 2.0, options: str = "{}", fo
     print(f"started {call.object_id}")
 
 
+@app.function(
+    timeout=int((float(os.environ.get("BITMAP_FACE_MINUTES", "5")) + MARGIN_MINUTES) * 60),
+    **common,
+)
+def settle(quick: str, name: str, options: dict, folder: str, seed: int, batch: int) -> dict:
+    """`direct/smooth.py` on `folder`'s smooth.npz, and the takes in tidy.npz drawn from `seed`."""
+    import numpy as np
+
+    from bitmap_face.direct.model import DirectFace
+    from bitmap_face.direct.smooth import Scenes, SmoothConfig, noises, smooth
+
+    model, _ = DirectFace.load(f"{MOUNT}/runs/direct-{quick}/direct.pt", "cuda")
+    with np.load(f"{MOUNT}/{folder}/smooth.npz") as z:
+        scenes = {k: z[k] for k in z.files}
+    with np.load(f"{MOUNT}/{folder}/tidy.npz") as z:
+        takes, tidy = z["takes"], z["tidy"]
+    noise = noises(model.cfg, seed, len(takes), batch, takes.shape[1], "cuda")
+    scenes = Scenes(scenes, takes, tidy, noise, load_states(folder), model.cfg.context)
+    out = Path(MOUNT) / "runs" / f"direct-{name}"
+    log = smooth(model, scenes, SmoothConfig(**options), out, on_save=volume.commit)
+    volume.commit()
+    return {"log": log}
+
+
+@app.local_entrypoint()
+def tidy_up(
+    quick: str, name: str, minutes: float, options: str = "{}", folder: str = "dot2",
+    seed: int = 1000, batch: int = 256,
+):  # fmt: skip
+    limit = float(os.environ.get("BITMAP_FACE_MINUTES", "5"))
+    if minutes > limit:
+        raise SystemExit(f"set BITMAP_FACE_MINUTES to at least {minutes}: it is the hard stop")
+    call = settle.spawn(
+        quick, name, {"minutes": minutes, **json.loads(options)}, folder, seed, batch
+    )
+    print(f"started {call.object_id}")
+
+
 @app.function(timeout=10 * 60, **common)
 def perform(name: str, takes: list[dict], folder: str = "") -> list:
     """
