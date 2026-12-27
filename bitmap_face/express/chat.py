@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -42,10 +43,29 @@ if TYPE_CHECKING:
 ROOT = cache.data.ROOT
 PORT = 4401
 SYSTEM = "You are a friendly companion. Reply in one to three short sentences of plain text."
+#: What Qwen is told while the talk is about its face. Told always, it brings the face up
+#: in answers about anything else, and gets sillier. Longer or more careful wording ("you
+#: can't see it") made a 2B model deny having a face again.
+FACE_SYSTEM = (
+    "You are a friendly companion with an animated pixel face that moves as you talk. "
+    "Only the user can see it. Reply in one to three short sentences of plain text."
+)
+#: Words that may be about the face. A wrong guess costs little: only the prompt differs.
+_FACE = re.compile(
+    r"\b(?:faces?|facial|expressions?|smil(?:e[sd]?|ing|ey)|frown\w*|grin(?:s|ned|ning)?"
+    r"|blink\w*|wink\w*|eyes?|eyebrows?|mouth|pixel\w*|you(?:'re|\u2019re| are)? look(?:s|ed|ing)?)\b",
+    re.IGNORECASE,
+)
 MAX_BODY = 96 * 1024
 #: A stop for a reply that runs away, not a length to aim for: SYSTEM asks for short
 #: ones, but a story somebody asked for runs to a few hundred tokens.
 MAX_NEW_TOKENS = 600
+
+
+def system_for(messages: Sequence[dict[str, str]]) -> str:
+    """FACE_SYSTEM if either of the user's last two messages may be about the face, else SYSTEM."""
+    asked = [m["content"] for m in messages if m["role"] == "user"][-2:]
+    return FACE_SYSTEM if any(_FACE.search(text) for text in asked) else SYSTEM
 
 
 class Chat:
@@ -70,7 +90,7 @@ class Chat:
         self,
         messages: Sequence[dict[str, str]],
         *,
-        system: str = SYSTEM,
+        system: str | None = None,
         max_new_tokens: int = MAX_NEW_TOKENS,
         temperature: float = 0.7,
         seed: int | None = None,
@@ -91,12 +111,18 @@ class Chat:
     def write(
         self,
         messages: Sequence[dict[str, str]],
-        system: str = SYSTEM,
+        system: str | None = None,
         max_new_tokens: int = MAX_NEW_TOKENS,
         temperature: float = 0.7,
         seed: int | None = None,
     ) -> Iterator[tuple[str, torch.Tensor]]:
-        """`(piece, states)` for each token of a reply; the states are what the head reads."""
+        """
+        `(piece, states)` for each token of a reply; the states are what the head reads.
+
+        `system` defaults to `system_for(messages)`. The faces that move never see it:
+        `Performer` reads the conversation again without one.
+        """
+        system = system_for(messages) if system is None else system
         prompt = self.host.chat_ids([{"role": "system", "content": system}, *messages])
         ids: list[int] = []
         done = ""
