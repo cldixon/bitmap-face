@@ -26,7 +26,7 @@ import torch
 
 from bitmap_face.direct.clocks import clocks
 from bitmap_face.direct.model import DirectConfig, DirectFace
-from bitmap_face.direct.train import LATER, Windows, smudged
+from bitmap_face.direct.train import LATER, Windows, redrawn, smudged
 from bitmap_face.motion.mood import sooner
 
 
@@ -42,6 +42,8 @@ class QuickConfig:
     warmup: int = 200
     specks: float = 0.02
     smudges: float = 0.3
+    hold: float = 1.0  # how closely the slow painter keeps to the portrait
+    links: int = 0  # frames before each lesson that the slow painter has drawn again itself
     average: float = 0.999
     every: int = 1000
     seed: int = 0
@@ -49,8 +51,9 @@ class QuickConfig:
 
 @torch.no_grad()
 def journey(
-    paint, noise, last, told, untold, guide, passes: int, strides: int, portrait=None
-) -> torch.Tensor:
+    paint, noise, last, told, untold, guide, passes: int, strides: int, portrait=None,
+    stranger=None, hold: float = 1.0,
+) -> torch.Tensor:  # fmt: skip
     """Where the slow painter is before the first stride and after each: (strides + 1, n, 32, 32)."""
     n = len(noise)
     ahead = torch.ones(2 * n, dtype=torch.long, device=noise.device)
@@ -62,7 +65,11 @@ def journey(
         clean, plain = (
             paint(torch.cat([x, x]), t, twice, moments, ahead, None, shown).float().chunk(2)
         )
-        x = x + (plain + g * (clean - plain) - x) / (passes - i)
+        clean = plain + g * (clean - plain)
+        if stranger is not None and hold != 1:
+            loose = paint(x, t[:n], last, stranger, ahead[:n], None, None).float()
+            clean = clean + (hold - 1) * (clean - loose)
+        x = x + (clean - x) / (passes - i)
         if (i + 1) % (passes // strides) == 0:
             stops.append(x)
     return torch.stack(stops)
@@ -90,6 +97,13 @@ def moments(model, past, scene, at):
     return told, untold, past[row, at]
 
 
+def unknown(model, past, scene, at):
+    """The trunk's view of the moments `at` without the portrait."""
+    row = torch.arange(len(past), device=past.device)
+    seen = model.read(past, scene.words, scene.who, scene.talk, scene.clocks, None)
+    return seen[row, at].float()
+
+
 @torch.no_grad()
 def compare(slow, quick, windows: Windows, cfg: QuickConfig, batches: int) -> dict[str, float]:
     """
@@ -103,12 +117,16 @@ def compare(slow, quick, windows: Windows, cfg: QuickConfig, batches: int) -> di
             s = windows.draw(cfg.batch, rng)
             at = torch.full((cfg.batch,), c - 1, device=dev)
             told, untold, last = moments(slow, s.faces[:, :c], s, at)
+            stranger = unknown(slow, s.faces[:, :c], s, at) if cfg.hold != 1 else None
             drawn = {}
             for name, m, n in (
                 ("slow", slow, cfg.passes), ("cut", slow, cfg.strides), ("quick", quick, 0)
             ):  # fmt: skip
                 seed.manual_seed(b)
-                drawn[name] = m.draw(last, told, untold, g, n, generator=seed, portrait=s.portrait)
+                drawn[name] = m.draw(
+                    last, told, untold, g, n, generator=seed, portrait=s.portrait,
+                    stranger=None if m is quick else stranger, hold=cfg.hold,
+                )  # fmt: skip
             for name, x in drawn.items():
                 moved = (x != last).any(-1).any(-1).float().mean().item()
                 out.setdefault(f"{name}_moves_{g:g}", []).append(moved)
@@ -177,16 +195,22 @@ def quicken(
             past = torch.where(torch.rand_like(past) < rate, -past, past)
             past = smudged(past, cfg.smudges)
             at = torch.randint(c // 2, c, (b,), device=dev)
+            if cfg.links:
+                with amp, torch.no_grad():
+                    seen = slow.read(past, s.words, s.who, s.talk, s.clocks, s.portrait)
+                    past = redrawn(walk, past, seen, s.portrait, at[:, None], cfg.links)
             guide = 1 + (cfg.guide - 1) * torch.rand(b, device=dev)
             guide = torch.where(torch.rand(b, device=dev) < cfg.plain, 1.0, guide)
             noise = slow.cfg.noise * torch.randn(b, 32, 32, device=dev)
             with amp:
                 with torch.no_grad():
                     told, untold, last = moments(slow, past, s, at)
+                    stranger = unknown(slow, past, s, at) if cfg.hold != 1 else None
                     lean = (told - untold) * (guide[:, None] - 1)
                     stops = journey(
-                        walk, noise, last, told, untold, guide, cfg.passes, cfg.strides, s.portrait
-                    )
+                        walk, noise, last, told, untold, guide, cfg.passes, cfg.strides, s.portrait,
+                        stranger, cfg.hold,
+                    )  # fmt: skip
                     x, t, aim = lessons(stops)
                 k = cfg.strides
                 ahead = torch.ones(k * b, dtype=torch.long, device=dev)

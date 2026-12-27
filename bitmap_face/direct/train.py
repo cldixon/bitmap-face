@@ -51,6 +51,8 @@ class TrainConfig:
     unseen: float = 0.1  # share of windows without a portrait
     candid: float = 0.25  # share with any frame of the recording for a portrait
     muon: float = 0.0  # learning rate for the blocks' matrices under Muon; 0 is AdamW for all
+    chains: int = 0  # runs of frames in each past that the model draws again itself
+    links: int = 4  # frames in such a run
     hear: str = "own"
     seed: int = 0
 
@@ -160,6 +162,34 @@ def smudged(past: torch.Tensor, most: float) -> torch.Tensor:
 
 
 @torch.no_grad()
+def redrawn(paint, past, moment, portrait, ends: torch.Tensor, links: int, passes: int = 2):
+    """
+    The past with some of its frames in the model's own hand. Acting, it only ever continues its
+    own drawings, and small slips in one are copied into the next; a recording has no such slips
+    to learn from. So a few frames running, up to and including `ends` (b, chains), are blurred
+    with noise until little but the pose is left, and drawn again, each from the one before.
+    `moment` is the trunk's view of the past as it was.
+    """
+    b, k = ends.shape
+    dev, out = past.device, past.clone()
+    row = torch.arange(b, device=dev)[:, None].expand(b, k)
+    shown = portrait.repeat_interleave(k, 0)
+    ahead = torch.ones(b * k, dtype=torch.long, device=dev)
+    for link in range(links):
+        at = ends - (links - 1 - link)
+        face, last = past[row, at].flatten(0, 1), out[row, at - 1].flatten(0, 1)
+        told = moment[row, at - 1].flatten(0, 1)
+        t = 0.15 + 0.3 * torch.rand(b * k, device=dev)
+        x = t[:, None, None] * face + (1 - t[:, None, None]) * 2 * torch.randn_like(face)
+        for i in range(passes):
+            clean = paint(x, t, last, told, ahead, None, shown).float()
+            step = 1 / (passes - i)
+            x, t = x + (clean - x) * step, t + (1 - t) * step
+        out[row, at] = torch.where(x > 0, 1.0, -1.0).view(b, k, 32, 32)
+    return out
+
+
+@torch.no_grad()
 def validate(model, windows: Windows, batches: int, batch: int) -> dict[str, float]:
     """Error at each horizon on held-out people, told the words and not, same noise for both."""
     dev, c = windows.states.device, model.cfg.context
@@ -185,8 +215,9 @@ def validate(model, windows: Windows, batches: int, batch: int) -> dict[str, flo
 
 def train(
     data: dict, states: torch.Tensor, mcfg: DirectConfig, cfg: TrainConfig, out: Path,
-    on_save=lambda: None,
+    on_save=lambda: None, after: DirectFace | None = None,
 ) -> list[dict]:  # fmt: skip
+    """`after` is a trained face to carry on from."""
     began = time.time()
     torch.manual_seed(cfg.seed)
     torch.set_float32_matmul_precision("high")
@@ -200,12 +231,14 @@ def train(
     held = [Windows(data, states, True, mcfg, cfg.hear, k) for k in range(takes)]
     model = DirectFace(mcfg).to(dev)
     model.loud.fill_(states[1::101].float().square().mean().sqrt())
+    if after is not None:
+        model.load_state_dict(after.state_dict())
     slow = copy.deepcopy(model).requires_grad_(False)
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.2f} M weights", flush=True)
     gpu = dev.type == "cuda"
-    read, loss_of = model.read, model.loss
+    read, loss_of, paint = model.read, model.loss, model.paint
     if gpu:
-        read, loss_of = torch.compile(read), torch.compile(loss_of)
+        read, loss_of, paint = map(torch.compile, (read, loss_of, paint))
     blocks = [p for part in (model.trunk, model.painter) for p in part.parameters() if p.dim() == 2]
     muon = {id(p) for p in blocks} if cfg.muon else set()
     rest = [p for p in model.parameters() if id(p) not in muon]
@@ -243,6 +276,12 @@ def train(
             ahead = torch.randint(2, mcfg.ahead + 1, at.shape, device=dev)
             ahead = torch.where(torch.rand(at.shape, device=dev) < cfg.near, 1, ahead)
             row = torch.arange(b, device=dev)[:, None]
+            if cfg.chains:
+                ends = torch.randint(cfg.links, c, (b, cfg.chains), device=dev)
+                at = torch.cat([ends, at[:, cfg.chains :]], 1)
+                with amp, torch.no_grad():
+                    seen = read(past, words, s.who, talk, ticks, portrait)
+                    past = redrawn(paint, past, seen, portrait, ends, cfg.links)
             with amp:
                 moment = read(past, words, s.who, talk, ticks, portrait)[row, at].flatten(0, 1)
                 face = faces[row, at + ahead].flatten(0, 1)

@@ -236,10 +236,11 @@ class DirectFace(nn.Module):
     @torch.no_grad()
     def draw(
         self, last, moment, untold=None, guide=1.0, passes=8, bend=1.0, generator=None,
-        portrait=None,
+        portrait=None, stranger=None, hold=1.0,
     ):  # fmt: skip
         """(n, width) moments -> (n, 32, 32) of -1 and 1. `untold` is the moment without words. A
         `bend` above 1 spends more of the passes on the early ones, where the face is decided.
+        `stranger` is the moment without the portrait; `hold` above 1 keeps closer to it.
         A quick painter follows `guide` within its one pass, and always draws in its strides.
         """
         lean, quick = None, self.cfg.strides
@@ -257,13 +258,16 @@ class DirectFace(nn.Module):
             if untold is not None and guide != 1:
                 plain = self.paint(x, t, last, untold, ahead, None, portrait).float()
                 clean = plain + guide * (clean - plain)
+            if stranger is not None and hold != 1:
+                loose = self.paint(x, t, last, stranger, ahead, None, None).float()
+                clean = clean + (hold - 1) * (clean - loose)
             x = x + (clean - x) * (after - now) / (1 - now)
         return torch.where(x > 0, 1.0, -1.0)
 
     @torch.no_grad()
     def roll(
         self, start, words, who, talk, guide=1.0, passes=8, bend=1.0, generator=None,
-        clocks=None, portrait=None,
+        clocks=None, portrait=None, hold=1.0,
     ):  # fmt: skip
         """
         Continue `start` (b, s, 32, 32) by n faces. `words` (b, s + n, 3, states), `who`
@@ -284,7 +288,14 @@ class DirectFace(nn.Module):
                 ticks, shown = (None if x is None else torch.cat([x, x]) for x in (ticks, portrait))
                 both = self.read(seen, said, whose, speaks, ticks, shown)[:, -1]
                 moment, plain = both.chunk(2)
-            new = self.draw(seq[:, -1], moment, plain, guide, passes, bend, generator, portrait)
+            stranger = None
+            if hold != 1:
+                now = (x[:, a + 1 : b + 1] for x in (words, who, talk))
+                tick = None if clocks is None else clocks[:, a + 1 : b + 1]
+                stranger = self.read(seq[:, a:b], *now, tick, None)[:, -1]
+            new = self.draw(
+                seq[:, -1], moment, plain, guide, passes, bend, generator, portrait, stranger, hold
+            )
             seq = torch.cat([seq, new[:, None]], 1)
         return seq[:, s:]
 

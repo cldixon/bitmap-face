@@ -8,7 +8,7 @@ torch = pytest.importorskip("torch")
 from bitmap_face.direct.clocks import clocks
 from bitmap_face.direct.model import LONGEST, DirectConfig, DirectFace, cut, join
 from bitmap_face.direct.quick import QuickConfig, journey, quicken
-from bitmap_face.direct.train import TrainConfig, Windows, smudged, train, unpack
+from bitmap_face.direct.train import TrainConfig, Windows, redrawn, smudged, train, unpack
 
 SMALL = DirectConfig(
     context=12, states=8, width=32, layers=1, heads=2, paint_width=32, paint_layers=1,
@@ -118,6 +118,25 @@ def test_the_journey_ends_where_drawing_does():
     assert torch.equal(torch.where(stops[-1] > 0, 1.0, -1.0), face)
 
 
+def test_the_journey_keeps_to_the_portrait_as_drawing_does():
+    torch.manual_seed(0)
+    model = DirectFace(SECOND).eval()
+    for p in model.parameters():  # as built, a painter hears nothing it is told
+        torch.nn.init.normal_(p, std=0.1)
+    last, shown = torch.where(torch.rand(2, 3, 32, 32) < 0.5, 1.0, -1.0)
+    told, untold, stranger = torch.randn(3, 3, 32)
+    noise = SECOND.noise * torch.randn(3, 32, 32, generator=torch.Generator().manual_seed(5))
+    faces = []
+    for hold in (1.0, 2.5):
+        guide = torch.full((3,), 2.0)
+        stops = journey(model.paint, noise, last, told, untold, guide, 8, 2, shown, stranger, hold)
+        seed = torch.Generator().manual_seed(5)
+        face = model.draw(last, told, untold, 2.0, 8, 1.0, seed, shown, stranger, hold)
+        assert torch.equal(torch.where(stops[-1] > 0, 1.0, -1.0), face)
+        faces.append(face)
+    assert not torch.equal(*faces)
+
+
 def test_a_run_cut_off_carries_on(tmp_path):
     data, states = recordings()
     teacher = DirectFace(SMALL).eval()
@@ -199,8 +218,11 @@ def test_the_second_dot_trains_quickens_and_acts(tmp_path):
     log = train(data, states, SECOND, cfg, tmp_path)
     assert np.isfinite([log[-1]["told_1"], log[-1]["take1_told_1"]]).all()
     slow, _ = DirectFace.load(tmp_path / "direct.pt")
+    more = replace(cfg, chains=1, links=2, minutes=0.02)
+    log = train(data, states, SECOND, more, tmp_path / "more", after=slow)
+    assert np.isfinite(log[-1]["told_1"])
     quicken(
-        slow, data, states, QuickConfig(minutes=0.03, batch=4, strides=2, passes=4, every=10**9),
+        slow, data, states, QuickConfig(minutes=0.03, batch=4, strides=2, passes=4, every=10**9, links=2, hold=1.5),
         tmp_path / "quick",
     )  # fmt: skip
     b, n = 2, 4
@@ -211,3 +233,14 @@ def test_the_second_dot_trains_quickens_and_acts(tmp_path):
             shown[:, None], words, one, one, guide=2.0, passes=2, clocks=ticks, portrait=shown
         )
         assert out.shape == (b, n, 32, 32) and set(out.unique().tolist()) <= {-1.0, 1.0}
+
+
+def test_only_the_chosen_frames_are_drawn_again():
+    torch.manual_seed(0)
+    model = DirectFace(SECOND).eval()
+    torch.nn.init.normal_(model.ink.weight, std=0.1)
+    past = torch.where(torch.rand(3, 12, 32, 32) < 0.5, 1.0, -1.0)
+    ends = torch.tensor([[4], [7], [11]])
+    out = redrawn(model.paint, past, torch.randn(3, 12, 32), past[:, 0], ends, 2)
+    changed = (out != past).any(-1).any(-1).nonzero().tolist()
+    assert changed == [[0, 3], [0, 4], [1, 6], [1, 7], [2, 10], [2, 11]]

@@ -187,18 +187,20 @@ def load_states(folder: str = ""):
     timeout=int((float(os.environ.get("BITMAP_FACE_MINUTES", "5")) + MARGIN_MINUTES) * 60),
     **(common | {"max_containers": 2}),
 )
-def fit(name: str, model: dict, options: dict, folder: str = "") -> dict:
+def fit(name: str, model: dict, options: dict, folder: str = "", after: str = "") -> dict:
 
-    from bitmap_face.direct.model import DirectConfig
+    from bitmap_face.direct.model import DirectConfig, DirectFace
     from bitmap_face.direct.train import TrainConfig, train
 
-    began = time.time()
+    began, before = time.time(), None
+    if after:
+        before, _ = DirectFace.load(f"{MOUNT}/runs/direct-{after}/direct.pt")
     data = load_data(folder)
     states = load_states(folder)
     print("ready after", round(time.time() - began), "s", tuple(states.shape), flush=True)
     log = train(
-        data, states, DirectConfig(**model), TrainConfig(**options),
-        Path(MOUNT) / "runs" / f"direct-{name}", on_save=volume.commit,
+        data, states, before.cfg if after else DirectConfig(**model), TrainConfig(**options),
+        Path(MOUNT) / "runs" / f"direct-{name}", on_save=volume.commit, after=before,
     )  # fmt: skip
     volume.commit()
     return {"log": log, "seconds": time.time() - began}
@@ -262,18 +264,23 @@ def perform(name: str, takes: list[dict], folder: str = "") -> list:
             faces = model.roll(
                 unpack(put["start"]), put["words"].float(), put["who"].long(), put["talk"].long(),
                 t["guide"], t["passes"], t.get("bend", 1.0), torch.Generator("cuda").manual_seed(t["seed"]),
-                ticks, shown,
+                ticks, shown, t.get("hold", 1.0),
             )  # fmt: skip
         out.append(np.packbits((faces > 0).flatten(2).cpu().numpy(), axis=-1))
     return out
 
 
 @app.local_entrypoint()
-def main(name: str, minutes: float = 2.0, model: str = "{}", options: str = "{}", folder: str = ""):
+def main(
+    name: str, minutes: float = 2.0, model: str = "{}", options: str = "{}", folder: str = "",
+    after: str = "",
+):  # fmt: skip
     limit = float(os.environ.get("BITMAP_FACE_MINUTES", "5"))
     if minutes > limit:
         raise SystemExit(f"set BITMAP_FACE_MINUTES to at least {minutes}: it is the hard stop")
-    call = fit.spawn(name, json.loads(model), {"minutes": minutes, **json.loads(options)}, folder)
+    call = fit.spawn(
+        name, json.loads(model), {"minutes": minutes, **json.loads(options)}, folder, after
+    )
     print(f"started {call.object_id}")
 
 
