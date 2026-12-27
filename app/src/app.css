@@ -6,6 +6,10 @@
   --nav: calc(2.75rem + env(safe-area-inset-top));
   color-scheme: light dark;
 }
+/* Set by the chat while a phone's keyboard is up: no links, for the room they take. */
+:root.typing {
+  --nav: env(safe-area-inset-top);
+}
 @media (prefers-color-scheme: dark) {
   :root {
     --ink: #fff;

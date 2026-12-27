@@ -49,6 +49,9 @@
     color: inherit;
     text-decoration: none;
   }
+  :global(.typing) a {
+    display: none;
+  }
   a[aria-current] {
     text-decoration: underline;
     text-decoration-thickness: 2px;
