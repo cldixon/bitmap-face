@@ -45,6 +45,13 @@ const FRAME_BYTES = 128;
 const REPEAT_AFTER = 20;
 const REPEAT_EVERY = 15;
 
+/** The one source a mode asks about, if it has one. */
+const sourceOf = (mode: Mode): string | undefined => {
+  const m = MODES[mode];
+  return "source" in m ? m.source : undefined;
+};
+const OWN_SOURCES = new Set((Object.keys(MODES) as Mode[]).map(sourceOf).filter((s) => s !== undefined));
+
 /** Something wrong with what was sent, worth telling the sender. */
 export class Refused extends Error {}
 
@@ -134,12 +141,14 @@ export class Annotations {
 
   /** The clips that questions are made of. */
   private clips(mode: Mode): ClipRow[] {
-    return this.db
-      .query<ClipRow, [string]>(
-        `SELECT c.id, c.key, c.line FROM clips c JOIN lines l ON l.id = c.line
+    const clips = this.db
+      .query<ClipRow & { source: string }, [string]>(
+        `SELECT c.id, c.key, c.line, l.source FROM clips c JOIN lines l ON l.id = c.line
          WHERE l."set" = ? AND json_extract(c.more, '$.asked') IS NOT 0`,
       )
       .all(MODES[mode].set);
+    const own = sourceOf(mode);
+    return clips.filter((c) => (own ? c.source === own : !OWN_SOURCES.has(c.source)));
   }
 
   private answers(mode: Mode): AnswerRow[] {

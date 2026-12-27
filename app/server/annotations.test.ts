@@ -49,6 +49,17 @@ test("every pair is asked once, all lines before any line again", () => {
   expect(store.next("compare")).toBeNull();
 });
 
+test("lines from a source with its own task are asked about there, and nowhere else", () => {
+  expect(store.next("takes")).toBeNull();
+  store.add([{ ...line("d", "train", 2), source: "dot-takes" }]);
+  expect(store.progress().takes).toEqual({ answers: 0, covered: 0, of: 1 });
+  expect(store.progress().compare.of).toBe(2);
+  expect(store.progress().rate.of).toBe(6);
+  store.answer(reply("takes", store.next("takes")!.clips, "first"));
+  expect(store.next("takes")).toBeNull();
+  expect(exported("train")).toMatchObject([{ mode: "takes", line: "d", source: "dot-takes" }]);
+});
+
 test("a question the page holds is not handed out again", () => {
   const held = store.next("test")!;
   expect(store.next("test", [held.clips.join()])).toBeNull();
