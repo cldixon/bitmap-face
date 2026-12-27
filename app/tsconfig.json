@@ -15,6 +15,5 @@
     "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true
   },
-  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
   "include": ["src", "server", "vite.config.ts"]
 }
