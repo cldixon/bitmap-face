@@ -244,7 +244,6 @@
 
   <section class="chat">
     <div class="log" bind:this={log} role="log" aria-label="Conversation">
-      {#if !messages.length}<p class="about">{version.about}</p>{/if}
       {#each messages as { role, content, by }}
         {@render said(role, by ?? "User", content)}
       {/each}
@@ -310,10 +309,6 @@
     max-width: 100%;
     margin-bottom: 0.75rem;
   }
-  .about {
-    text-align: center;
-    font-size: 0.8rem;
-  }
   .log {
     flex: 1;
     min-height: 0;
@@ -353,9 +348,6 @@
       flex: 1;
       min-height: 0;
       container-type: size;
-    }
-    .about {
-      text-align: left;
     }
   }
 </style>

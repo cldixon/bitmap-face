@@ -1,7 +1,7 @@
 /** The faces the chat offers, oldest first. The model service reads the same file. */
 import list from "../../../bitmap_face/express/versions.json";
 
-export type Version = { id: string; name: string; about: string; kind: string; was?: string };
+export type Version = { id: string; name: string; kind: string; was?: string };
 
 export const VERSIONS: Version[] = list;
 const KEY = "face-version";
