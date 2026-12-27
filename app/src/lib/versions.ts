@@ -6,12 +6,12 @@ export type Version = { id: string; name: string; kind: string; was?: string; po
 export const VERSIONS: Version[] = list;
 const KEY = "face-version";
 
-/** Faces with performances to look at that the live chat does not offer. */
-const ELSEWHERE = [{ id: "direct_main", name: "Dot 1 · Draws itself, slowly" }];
+/** A face with performances to look at that the live chat does not offer. The next one is Dot 1.1. */
+const DOT_1 = { id: "direct_main", name: "Dot 1 · Draws itself, slowly" };
 
 /** The models with these `made_by` names, oldest first. One made before versions had names is known by its old one. */
 export function models(made: Iterable<string>): { made_by: string; name: string }[] {
-  const known = [...VERSIONS, ...ELSEWHERE];
+  const known = VERSIONS.flatMap((v) => (v.id === "dot-1.1" ? [DOT_1, v] : [v]));
   const place = (by: string) => known.findIndex((v) => v.id === by || ("was" in v && v.was === by));
   return [...new Set(made)]
     .map((made_by) => ({ made_by, at: place(made_by) }))
