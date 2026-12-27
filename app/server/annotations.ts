@@ -148,8 +148,7 @@ export class Annotations {
       )
       .all(MODES[mode].set);
     const own = sourceOf(mode);
-    if (own) return clips.filter((c) => c.source === own);
-    return MODES[mode].task === "compare" ? clips.filter((c) => !OWN_SOURCES.has(c.source)) : clips;
+    return clips.filter((c) => (own ? c.source === own : !OWN_SOURCES.has(c.source)));
   }
 
   private answers(mode: Mode): AnswerRow[] {

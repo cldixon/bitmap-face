@@ -4,7 +4,7 @@ export type Task = "compare" | "rate" | "name";
 
 /**
  * To add a kind of question: a mode here, and how it looks in Annotate.svelte. A mode with a
- * `source` asks only about lines from there, and other comparisons leave those lines to it.
+ * `source` asks only about lines from there, and the other modes leave those lines to it.
  */
 export const MODES = {
   takes: { task: "compare", set: "train", source: "dot-takes", title: "Pick the livelier take", about: "Dot acts the same line twice. Pick the take that feels more alive." },
