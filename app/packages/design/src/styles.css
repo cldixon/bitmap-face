@@ -34,6 +34,10 @@
   font: 500 var(--text-title) / var(--text-title--line-height) var(--font-pixel);
   font-variant-ligatures: none;
 }
+/* A page that can't be used just now: every other pixel of it is left out, as an old Mac would grey it. */
+@utility greyed {
+  background: repeating-conic-gradient(var(--color-paper) 0% 25%, transparent 0% 50%) 0 0 / 4px 4px;
+}
 /* Whatever can be pressed turns blue under a pointer, as links once did. */
 @utility pressable {
   @media (hover: hover) {

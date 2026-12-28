@@ -10,35 +10,3 @@
 .typing header {
   display: none;
 }
-
-/*
- * Annotate and Datasets still look as they did before the design system. Each leaves here
- * when it is redrawn, and the last takes all of this with it.
- */
-.before {
-  --user: var(--color-link);
-  --nav: var(--header);
-  font: 16px/1.5 ui-monospace, Menlo, Consolas, monospace;
-}
-:where(.before) :where(h1, h2, h3, p, ul, ol, dl, dd, a, fieldset, legend) {
-  all: revert;
-}
-:where(.before) :where(input, select, button, textarea) {
-  font: inherit;
-  color: inherit;
-  background: var(--paper);
-  border: 1px solid var(--ink);
-  border-radius: 0;
-  padding: 0.5rem 0.75rem;
-}
-:where(.before) :where(button:disabled) {
-  opacity: 0.4;
-}
-:where(.before) :where(button:active:enabled) {
-  background: var(--ink);
-  color: var(--paper);
-}
-:where(.before) :where(input) {
-  flex: 1;
-  min-width: 0;
-}

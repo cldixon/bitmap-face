@@ -1,9 +1,9 @@
 /**
  * What the faces learn from: the catalogue behind the Datasets page.
  *
- * Only descriptions are here. The examples show recordings of people and lines under
- * non-commercial licences, so they stay out of this repository: `bitmap_face.datasets`
- * sends them to the app's volume, by the ids below.
+ * Only descriptions are here. Some examples come from recordings and lines under non-commercial
+ * licences. The site may show them, with credit, and they stay out of this repository:
+ * `bitmap_face.datasets` sends them to the app's volume, by the ids below.
  */
 
 export const STAGES = [
@@ -16,7 +16,12 @@ export const STAGES = [
 
 export type Status = "in use" | "in progress" | "collecting" | "test only";
 
-export type Source = { name: string; licence: string; url?: string };
+/** `credit` is who made it and what we changed, which the licences ask for where it is shown. */
+export type Source = { name: string; url?: string; licence?: { name: string; url: string }; credit?: string };
+
+const BY_NC = { name: "CC BY-NC 4.0", url: "https://creativecommons.org/licenses/by-nc/4.0/" };
+const BY_NC_SA = { name: "CC BY-NC-SA 4.0", url: "https://creativecommons.org/licenses/by-nc-sa/4.0/" };
+const APACHE = { name: "Apache 2.0", url: "https://www.apache.org/licenses/LICENSE-2.0" };
 
 export type Dataset = {
   id: string;
@@ -41,21 +46,29 @@ export type Dataset = {
   note?: string;
 };
 
-const OURS: Source = { name: "Made for this project", licence: "our own" };
+const OURS: Source = { name: "Made for this project" };
 const SEAMLESS: Source = {
   name: "Seamless Interaction, Meta",
-  licence: "CC BY-NC 4.0",
+  licence: BY_NC,
+  credit: "By Vasu Agrawal and others, 2025. A few seconds of its words and face tracking are shown, and the charts and faces are drawn from them.",
   url: "https://github.com/facebookresearch/seamless_interaction",
 };
-const BEAT: Source = { name: "BEAT", licence: "Apache 2.0", url: "https://pantomatrix.github.io/BEAT/" };
+const BEAT: Source = {
+  name: "BEAT",
+  licence: APACHE,
+  credit: "By Haiyang Liu and others, 2022. The charts are drawn from its face tracking.",
+  url: "https://pantomatrix.github.io/BEAT/",
+};
 const DAILYDIALOG: Source = {
   name: "DailyDialog",
-  licence: "CC BY-NC-SA 4.0",
+  licence: BY_NC_SA,
+  credit: "By Yanran Li and others, 2017. The words are as they were, and the faces are ours.",
   url: "https://huggingface.co/datasets/li2017dailydialog/daily_dialog",
 };
 const GOEMOTIONS: Source = {
   name: "GoEmotions, Google Research",
-  licence: "Apache 2.0",
+  licence: APACHE,
+  credit: "By Dorottya Demszky and others, 2020. The comments are as they were, and the faces are ours.",
   url: "https://github.com/google-research/google-research/tree/master/goemotions",
 };
 

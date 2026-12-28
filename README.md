@@ -392,7 +392,11 @@ phone  --password-->  app/server (Bun, on Railway)  --Modal key-->  modal_serve.
 ```
 
 What it looks like is in one place, the package `app/packages/design`: its tokens, components and icons, and how to
-add to them, are in the README there. Annotate and Datasets do not use it yet (see `app/src/app.css`).
+add to them, are in the README there.
+
+Anyone can see the pages. Chat and Annotate open behind a window that asks for the password, and the server
+refuses what they do without it: only the pages, the clips and the examples of the Datasets page are public.
+After ten wrong passwords from one address, or 300 from everywhere, nobody there can try for 15 minutes.
 
 It opens on an introduction, `Intro.svelte`. The faces there are clips that Bit 2.1 drew earlier, so
 they cost nothing to show. They are kept on the app's volume and not here, like the examples of the
@@ -493,8 +497,8 @@ from and its licence, how it is made, how much there is, and examples of what go
 what comes out. The text is in `app/src/lib/datasets.ts`, so update it when a dataset changes.
 
 The examples are not in this repository, because some show recordings or lines under
-non-commercial licences. They are kept on the app's volume, behind its password, and a script
-sends them there:
+non-commercial licences. They are kept on the app's volume, and a script sends them there. The site shows
+them to anyone, so a new source needs its credit and its licence in `datasets.ts`:
 
 ```
 export FACE_CHAT_URL=https://...  ANNOTATIONS_KEY=...

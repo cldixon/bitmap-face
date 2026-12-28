@@ -42,7 +42,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
 }
 
 export async function signedIn(): Promise<boolean> {
-  return (await fetch("/api/session")).ok;
+  return (await (await send("/api/session")).json()).signedIn;
 }
 
 export async function signIn(password: string): Promise<void> {

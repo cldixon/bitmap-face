@@ -45,6 +45,8 @@
   --spacing: 4px;
   /* The width of a page of text, with its margins. */
   --container-page: 680px;
+  /* A page that is a list, or has things side by side. */
+  --container-wide: 860px;
 }
 
 /* Lines are two pixels: solid around what can be used, dotted between parts of a page. */

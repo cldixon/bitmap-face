@@ -8,6 +8,7 @@
   import { type Message, signedIn } from "./lib/api";
 
   const NAME = "Expressing Machines";
+  /** Whether the password has been given, which only Chat and Annotate need. */
   let access = $state<"loading" | "out" | "in">("loading");
   let page = $state(location.hash);
   // Kept here, so that a look at the other page does not end the conversation.
@@ -21,11 +22,11 @@
   );
   /** A dataset has a page of its own, under #datasets/ and its id. */
   const datasets = $derived(page === "#datasets" || page.startsWith("#datasets/"));
-  /** Where the address leads without a page in it. */
-  const intro = $derived(!["#chat", "#annotate"].includes(page) && !datasets);
+  const chat = $derived(page === "#chat");
+  const annotate = $derived(page === "#annotate");
   const pages = $derived([
-    { name: "Chat", href: "#chat", current: page === "#chat" },
-    { name: "Annotate", href: "#annotate", current: page === "#annotate" },
+    { name: "Chat", href: "#chat", current: chat },
+    { name: "Annotate", href: "#annotate", current: annotate },
     { name: "Datasets", href: "#datasets", current: datasets },
   ]);
   const onsignedout = () => (access = "out");
@@ -33,22 +34,30 @@
 
 <svelte:window onhashchange={() => (page = location.hash)} />
 
-{#if access === "in"}
-  <div bind:offsetHeight={header} class="pt-[env(safe-area-inset-top)]"><SiteHeader name={NAME} {pages} /></div>
-  {#if intro}
-    <Intro {pages} />
-  {:else if page === "#chat"}
-    <Chat bind:messages {onsignedout} above={header} />
-  {:else}
-    <div class="before" style:--header="{header}px">
-      {#if page === "#annotate"}
-        <Annotate {onsignedout} />
-      {:else}
-        <Datasets id={page.split("/")[1]} {onsignedout} />
-      {/if}
-    </div>
+<div bind:offsetHeight={header} class="pt-[env(safe-area-inset-top)]"><SiteHeader name={NAME} {pages} /></div>
+
+{#if chat || annotate}
+  <!-- Without the password they are only there to be seen. -->
+  <div inert={access !== "in"}>
+    {#if chat}
+      <Chat bind:messages {onsignedout} above={header} />
+    {:else}
+      {#key access === "in"}
+        <Annotate locked={access !== "in"} {onsignedout} above={header} />
+      {/key}
+    {/if}
+  </div>
+  {#if access === "out"}
+    <SignIn
+      what={chat ? "Chatting with Bit" : "Judging performances"}
+      above={header}
+      onsignedin={() => (access = "in")}
+      onclose={() => (location.hash = "#intro")}
+    />
   {/if}
-{:else if access === "out"}
-  <SiteHeader name={NAME} pages={[]} />
-  <SignIn onsignedin={() => (access = "in")} />
+{:else if datasets}
+  <Datasets id={page.split("/")[1]} />
+{:else}
+  <!-- Also where the address leads without a page in it. -->
+  <Intro {pages} />
 {/if}

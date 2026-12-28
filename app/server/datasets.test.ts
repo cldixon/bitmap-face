@@ -2,13 +2,13 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { issue } from "./auth.ts";
+import { issue, signingKey } from "./auth.ts";
 import { Examples } from "./datasets.ts";
 import { handler } from "./index.ts";
 
 const password = "correct horse";
 const key = { authorization: "Bearer a script's key" };
-const cookie = { cookie: `face_session=${issue(password)}` };
+const cookie = { cookie: `face_session=${issue(signingKey(password, ""))}` };
 
 async function app() {
   const folder = join(await mkdtemp(join(tmpdir(), "datasets-")), "datasets");
@@ -32,10 +32,9 @@ test("a script sends examples, and the page reads the newest", async () => {
   expect(await readdir(folder)).toEqual(["cast.json"]);
 });
 
-test("reading takes the password, and sending takes the key", async () => {
+test("anyone may read, and sending takes the key", async () => {
   const { get, put } = await app();
-  expect((await get("cast", {})).status).toBe(401);
-  expect((await get("cast", key)).status).toBe(401);
+  expect((await get("cast", {})).status).toBe(200);
   expect((await put("cast", "[]", {})).status).toBe(401);
   expect((await put("cast", "[]", cookie)).status).toBe(401);
 });
@@ -49,7 +48,7 @@ test("only lists under plain names are kept", async () => {
   }
 });
 
-test("the tab's quiet moments need no password, and give away nothing else", async () => {
+test("the tab's quiet moments give away nothing else", async () => {
   const { put, handle } = await app();
   await put("idle-frog", '[{"pictures":[],"takes":[]}]');
   await put("cast", '[{"title":"a"}]');

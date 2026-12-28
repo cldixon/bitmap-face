@@ -1,15 +1,30 @@
 <script lang="ts">
+  import { Button, Input } from "@expressing-machines/design";
   import { onMount } from "svelte";
   import Bitmap from "./Bitmap.svelte";
   import Caption from "./Caption.svelte";
   import { type Loaded, SignedOut, nextItem, progress, saveAnswer, undoAnswer } from "./lib/api";
   import { readingTime } from "./lib/caption";
+  import { CHARACTERS } from "./lib/characters";
+  import { DATASETS } from "./lib/datasets";
+  import { bytes } from "./lib/moving";
   import { MODES, type Answer, type Mode, type Progress, TAGS, VERDICTS } from "./lib/tasks";
 
   /** Stillness between two showings. */
   const REST_S = 1.3;
 
-  let { onsignedout }: { onsignedout: () => void } = $props();
+  /** Beside each task, a face. */
+  const portrait = (id: string) => bytes(CHARACTERS.find((c) => c.id === id)!.portrait);
+  const FACES: Record<Mode, Uint8Array> = {
+    takes: portrait("round-face"),
+    compare: portrait("round-glasses"),
+    rate: portrait("curly-hair"),
+    name: bytes(DATASETS.find((d) => d.id === "moods")!.icon),
+    test: portrait("robot"),
+  };
+
+  /** `locked` before the password: the tasks can be seen, and nothing is asked of the server. `above` is the header's height. */
+  let { locked, onsignedout, above }: { locked: boolean; onsignedout: () => void; above: number } = $props();
 
   let totals = $state.raw<Record<Mode, Progress>>();
   let mode = $state<Mode>();
@@ -32,18 +47,23 @@
   /** The face being watched alone, for one showing. */
   let solo = $state<number | null>(null);
   /** What the rest of the page leaves for the faces, in pixels. */
-  const room = $state({ width: 0, height: 0 });
+  const room = $state({ width: 0, height: 0, gap: 0 });
+  let stage = $state<HTMLElement>();
+  $effect(() => {
+    if (stage && room.width) room.gap = parseFloat(getComputedStyle(stage).columnGap) || 0;
+  });
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let started = 0;
   let shown = 0;
   let plays = 1;
 
   const choices = $derived(
-    totals ? (Object.keys(MODES) as Mode[]).map((id) => ({ id, ...MODES[id], ...totals![id] })) : [],
+    (Object.keys(MODES) as Mode[]).map((id) => ({ id, ...MODES[id], done: totals?.[id] })),
   );
   const task = $derived(mode && MODES[mode].task);
   const faceSize = $derived(
-    Math.floor(Math.min(task === "compare" && solo === null ? room.width / 2 - 4 : room.width, room.height, 384)),
+    // In whole pixels of the face.
+    32 * Math.max(3, Math.floor(Math.min(task === "compare" && solo === null ? (room.width - room.gap) / 2 : room.width, room.height, 384) / 32)),
   );
   const length = $derived(item ? Math.max(...item.frames.map((f) => f.length / 128)) : 0);
   const readingMs = $derived(readingTime(item?.words));
@@ -170,6 +190,8 @@
     if (item) marks = [...marks, Math.round((frame / item.fps) * 10) / 10];
   }
 
+  const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
+
   function toggle(tag: string) {
     tags = tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag];
   }
@@ -189,6 +211,7 @@
   }
 
   onMount(() => {
+    if (locked) return;
     menu();
     let request = requestAnimationFrame(function tick(now) {
       request = requestAnimationFrame(tick);
@@ -205,43 +228,73 @@
 
 <svelte:window onkeydown={key} />
 
-{#snippet noteButton()}
-  <button aria-expanded={noting} onclick={() => (noting = !noting)}>Note</button>
+{#snippet noteButton(size: "default" | "small", more = "")}
+  <Button variant="outline" {size} class={["px-3", more]} aria-pressed={noting} aria-label="Add a note" onclick={() => (noting = !noting)}>
+    <span class="hidden md:inline">Add a note</span><span class="md:hidden">Note</span>
+  </Button>
 {/snippet}
 
-<main>
-  {#if !mode}
-    {#if totals}
-      <ul>
-        {#each choices as { id, title, about, task, answers, covered, of }}
-          <li>
-            <button onclick={() => begin(id)} disabled={!of}>
-              <strong>{title}</strong>
-              <span>{about}</span>
-              <span>
-                {#if !of}Nothing to show yet{:else}{answers} answered. {covered} of {of}
-                  {task === "compare" ? "lines" : "faces"} seen.{/if}
+{#if !mode}
+  <main class="mx-auto flex max-w-wide flex-col gap-8 px-5 pt-6 pb-18 md:pt-10">
+    <div class="flex max-w-160 flex-col gap-4">
+      <h1 class="pixel-title">Judge some performances</h1>
+      <p>Pick a kind of question. Each one is short, you can stop at any time, and your answers are saved.</p>
+    </div>
+    <ul class="dots-t">
+      {#each choices as { id, title, about, task, done }}
+        <li class="dots-b">
+          <button
+            class="group flex w-full touch-manipulation items-start gap-4 py-3 text-left disabled:cursor-default md:items-center md:gap-5"
+            onclick={() => begin(id)}
+            disabled={!done?.of}
+          >
+            <span class={["w-16 shrink-0", { "opacity-40": done && !done.of }]}><Bitmap frames={FACES[id]} at={0} /></span>
+            <span class="flex min-w-0 flex-1 flex-col md:flex-row md:items-center md:gap-5">
+              <span class="flex-1">
+                <span class="font-label text-label text-link underline underline-offset-4 group-hover:group-enabled:bg-link group-hover:group-enabled:text-paper">{title}</span>
+                <span class="block leading-7.5">{about}</span>
               </span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {:else if !error}<p>Loading…</p>{/if}
-  {:else}
-    <header>
-      <button onclick={menu}>All tasks</button>
-      <span>{MODES[mode].title}{#if totals}: {totals[mode].answers}{/if}</span>
-      <button onclick={undo} disabled={!history.length || saving}>Undo</button>
+              <span class="flex flex-wrap gap-x-3 font-label text-note text-quiet md:flex-col md:items-end">
+                {#if done?.of}
+                  <span>{done.answers} answered</span>
+                  <span>{done.covered} of {done.of} {task === "compare" ? "lines" : "faces"} seen</span>
+                {:else if done}
+                  <span>Nothing to show yet</span>
+                {/if}
+              </span>
+            </span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+    {#if error}<p class="font-label text-note" role="alert">{error}</p>{/if}
+  </main>
+{:else}
+  <!-- One screen, whatever the phone: the faces take what the rest leaves. -->
+  <main
+    class="mx-auto flex max-w-186 flex-col gap-3 px-4.25 pt-1 pb-[max(16px,env(safe-area-inset-bottom))] md:gap-4 md:px-5"
+    style:min-height="min(calc(100svh - {above}px), 860px)"
+  >
+    <header class="grid grid-cols-[auto_1fr_auto] items-center gap-2">
+      <Button variant="link" size="inline" class="text-note" onclick={menu}>All tasks</Button>
+      <h1 class="truncate text-center font-label text-note md:pixel-title">{MODES[mode].title}</h1>
+      <Button variant="link" size="inline" class="text-note" onclick={undo} disabled={!history.length || saving}>Undo</Button>
     </header>
 
     {#if item}
-      {#if !item.words}<p class="ask">What does this face seem to feel?</p>{/if}
+      {#if !item.words}<p class="text-center font-label text-speech">What does this face seem to feel?</p>{/if}
 
-      <div class={["stage", { two: task === "compare" }]} bind:clientWidth={room.width} bind:clientHeight={room.height}>
+      <!-- From nothing, not from the faces, which are sized to fit it. Alone, a face grows upwards on its own side. -->
+      <div
+        class={["grid min-h-32 flex-[1_1_0] items-end justify-items-center gap-3 md:gap-16", { "grid-cols-2": task === "compare" }]}
+        bind:this={stage}
+        bind:clientWidth={room.width}
+        bind:clientHeight={room.height}
+      >
         {#each item.frames as frames, i}
           {#if solo === null || solo === i}
             <button
-              class={["face", { alone: solo === i, last: i === 1 }]}
+              class={["max-w-full touch-manipulation", solo === i && ["col-span-2", i ? "justify-self-end" : "justify-self-start"]]}
               style:width="{faceSize}px"
               aria-label={task !== "compare" ? "Play again" : solo === i ? "Play both" : `Play the ${i ? "right" : "left"} face alone`}
               onclick={() => play(task === "compare" && solo === null ? i : null)}
@@ -252,199 +305,63 @@
         {/each}
       </div>
 
+      {#if task === "compare"}
+        <div class="grid grid-cols-2 gap-3 md:gap-16">
+          <Button disabled={saving} onclick={() => answer("first")}>Left</Button>
+          <Button disabled={saving} onclick={() => answer("second")}>Right</Button>
+        </div>
+      {/if}
+
       {#if item.words}
         <Caption words={item.words} seconds={frame / item.fps} whole={reading} {still} onclick={() => play(solo)} />
       {/if}
 
-      <div class="time" aria-hidden="true">
-        <i style:width="{(100 * (frame + 1)) / length}%"></i>
-        {#if item.words}<em style:left="{(100 * item.words.said[0]! * item.fps) / length}%"></em>{/if}
-        {#each marks as at}<b style:left="{(100 * at * item.fps) / length}%"></b>{/each}
+      <div class="line relative h-3 shrink-0" aria-hidden="true">
+        <div class="h-full bg-ink" style:width="{(100 * (frame + 1)) / length}%"></div>
+        <!-- Where the reply begins, and the moments that looked off. -->
+        {#if item.words}<i class="absolute -top-1.5 h-5 w-0.5 bg-ink outline outline-paper" style:left="{(100 * item.words.said[0]! * item.fps) / length}%"></i>{/if}
+        {#each marks as at}<b class="absolute -top-1.5 h-5 w-1 bg-link outline outline-paper" style:left="{(100 * at * item.fps) / length}%"></b>{/each}
       </div>
 
       {#if task === "compare"}
-        <div class="row">
-          <button class="big" disabled={saving} onclick={() => answer("first")}>Left</button>
-          <button class="big" disabled={saving} onclick={() => answer("second")}>Right</button>
-        </div>
-        <div class="row">
-          <button disabled={saving} onclick={() => answer("both")}>Both good</button>
-          <button disabled={saving} onclick={() => answer("neither")}>Neither</button>
-          {@render noteButton()}
+        <div class="flex justify-center gap-2.5 md:gap-3">
+          <Button variant="outline" class="flex-1 px-2 md:flex-none md:px-5.5" disabled={saving} onclick={() => answer("both")}>Both good</Button>
+          <Button variant="outline" class="flex-1 px-2 md:flex-none md:px-5.5" disabled={saving} onclick={() => answer("neither")}>Neither</Button>
+          {@render noteButton("default", "flex-1 md:flex-none md:px-5.5")}
         </div>
       {:else if task === "rate"}
-        <div class="chips" role="group" aria-label="What is off, if anything">
+        <div class="flex flex-wrap justify-center gap-2 md:gap-2.5" role="group" aria-label="What is off, if anything">
           {#each TAGS as tag}
-            <button aria-pressed={tags.includes(tag)} onclick={() => toggle(tag)}>{tag}</button>
+            <Button variant="outline" size="small" aria-pressed={tags.includes(tag)} onclick={() => toggle(tag)}>{capital(tag)}</Button>
           {/each}
-          <button onclick={mark}>off right now{#if marks.length}{" "}({marks.length}){/if}</button>
-          {@render noteButton()}
+          <Button variant="outline" size="small" onclick={mark}>Off right now{#if marks.length}{" "}({marks.length}){/if}</Button>
+          {@render noteButton("small")}
         </div>
-        <div class="row">
+        <div class="grid grid-cols-3 gap-2.5 md:gap-3">
           {#each VERDICTS.rate as verdict}
-            <button class="big" disabled={saving} onclick={() => answer(verdict)}>{verdict}</button>
+            <Button disabled={saving} onclick={() => answer(verdict)}>{capital(verdict)}</Button>
           {/each}
         </div>
       {:else}
-        <div class="grid">
+        <div class="mx-auto grid w-full max-w-156 grid-cols-3 gap-2 md:gap-3">
           {#each VERDICTS.name as verdict}
-            <button disabled={saving} onclick={() => answer(verdict)}>{verdict}</button>
+            <Button variant="outline" class="px-0 text-note md:text-label" disabled={saving} onclick={() => answer(verdict)}>{capital(verdict)}</Button>
           {/each}
-          {@render noteButton()}
+          {@render noteButton("default", "col-start-2")}
         </div>
       {/if}
 
       {#if noting}
-        <input aria-label="Note" placeholder="Saved with your answer" maxlength="2000" bind:value={note} />
+        <Input aria-label="Note" placeholder="Saved with your answer" maxlength={2000} bind:value={note} />
       {/if}
+      {#if totals}<p class="hidden text-center font-label text-note text-quiet md:block">{totals[mode].answers} answered</p>{/if}
     {:else if item === null}
-      <p>You have answered everything here. Thank you!</p>
+      <p class="pt-10 text-center">You have answered everything here. Thank you!</p>
     {:else if error}
-      <button onclick={() => begin(mode!)}>Try again</button>
+      <Button variant="outline" class="self-center" onclick={() => begin(mode!)}>Try again</Button>
     {:else}
-      <p>Loading…</p>
+      <p class="pt-10 text-center font-label text-label text-quiet">Loading…</p>
     {/if}
-  {/if}
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-</main>
-
-<style>
-  main {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    max-width: 40rem;
-    /* One screen, whatever the phone: the faces take what the rest leaves. */
-    min-height: min(calc(100svh - var(--nav)), 52rem);
-    margin: 0 auto;
-    padding: 0.5rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
-  }
-  p {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  button {
-    min-height: 2.75rem;
-    touch-action: manipulation;
-  }
-  ul {
-    display: grid;
-    gap: 0.75rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  li button {
-    display: grid;
-    gap: 0.25rem;
-    width: 100%;
-    padding: 0.75rem;
-    text-align: left;
-  }
-  li span {
-    font-size: 0.8rem;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    font-size: 0.8rem;
-  }
-  .ask {
-    font-weight: bold;
-    text-align: center;
-  }
-  .stage {
-    /* From nothing, not from the faces, which are sized to fit it. */
-    flex: 1 1 0;
-    display: flex;
-    align-items: end;
-    justify-content: center;
-    gap: 0.5rem;
-    min-height: 9rem;
-  }
-  .stage.two {
-    justify-content: space-evenly;
-  }
-  .face {
-    min-height: 0;
-    padding: 0;
-    background: #fff;
-  }
-  /* Alone it grows upwards on its own side; the words below stay where they are. */
-  .two .alone {
-    margin-right: auto;
-  }
-  .two .alone.last {
-    margin: 0 0 0 auto;
-  }
-  .time {
-    position: relative;
-    height: 6px;
-    border: 1px solid var(--ink);
-  }
-  .time i {
-    display: block;
-    height: 100%;
-    background: var(--ink);
-  }
-  /* Where the reply begins. */
-  .time em {
-    position: absolute;
-    top: -4px;
-    width: 2px;
-    height: 12px;
-    background: var(--ink);
-    outline: 1px solid var(--paper);
-  }
-  .time b {
-    position: absolute;
-    top: -5px;
-    width: 3px;
-    height: 14px;
-    background: var(--ink);
-    outline: 1px solid var(--paper);
-  }
-  .row {
-    display: flex;
-    gap: 0.5rem;
-  }
-  .row button {
-    flex: 1;
-    padding: 0.5rem 0.25rem;
-  }
-  .row .big {
-    min-height: 3.5rem;
-    font-weight: bold;
-  }
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-  .chips button {
-    min-height: 2.25rem;
-    padding: 0.25rem 0.6rem;
-    font-size: 0.85rem;
-  }
-  .chips [aria-pressed="true"] {
-    background: var(--ink);
-    color: var(--paper);
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.5rem;
-  }
-  .grid :global(button:last-child) {
-    grid-column: 1 / -1;
-  }
-  .grid button {
-    padding: 0.5rem 0.1rem;
-    font-size: 0.85rem;
-  }
-  .error {
-    font-weight: bold;
-  }
-</style>
+    {#if error}<p class="text-center font-label text-note" role="alert">{error}</p>{/if}
+  </main>
+{/if}

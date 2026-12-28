@@ -8,11 +8,12 @@
 		variants: {
 			variant: {
 				default: "line bg-ink text-paper",
-				outline: "line bg-paper text-ink",
+				outline: "line bg-paper text-ink aria-pressed:bg-ink aria-pressed:text-paper",
 				link: "text-link underline underline-offset-4",
 			},
 			size: {
 				default: "min-h-12 px-5.5 py-2.5",
+				small: "min-h-11 px-3.5 py-1.5 text-note",
 				icon: "size-11",
 				inline: "py-2",
 			},

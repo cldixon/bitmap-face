@@ -1,11 +1,11 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { Answer, Mode } from "../src/lib/tasks.ts";
 import { Annotations, type Line } from "./annotations.ts";
-import { issue } from "./auth.ts";
+import { issue, signingKey } from "./auth.ts";
 import { handler } from "./index.ts";
 
 const password = "correct horse";
-const cookie = `face_session=${issue(password)}`;
+const cookie = `face_session=${issue(signingKey(password, ""))}`;
 const pictures = (seed: number) => Buffer.alloc(256, seed).toString("base64");
 
 const line = (id: string, set: "train" | "test", clips: number): Line => ({
