@@ -1,6 +1,21 @@
 <script lang="ts">
+  import {
+    Bubble,
+    BubbleContent,
+    Button,
+    Icon,
+    Message as Row,
+    MessageAvatar,
+    MessageContent,
+    MessageHeader,
+    MessageScroller,
+    NativeSelect,
+    NativeSelectOption,
+    Textarea,
+  } from "@expressing-machines/design";
   import { onMount, tick } from "svelte";
   import type { FacePlayer } from "../../web/face32/player.js";
+  import Bitmap from "./Bitmap.svelte";
   import Characters from "./Characters.svelte";
   import Face from "./Face.svelte";
   import Live from "./Live.svelte";
@@ -8,6 +23,7 @@
   import { ASLEEP } from "./lib/asleep";
   import { type Character, rememberCharacter, rememberedCharacter } from "./lib/characters";
   import { loadPlayer } from "./lib/face";
+  import { pack } from "./lib/icon";
   import { Moving, bytes, record, records } from "./lib/moving";
   import { VERSIONS, remember, remembered, shortName } from "./lib/versions";
 
@@ -20,7 +36,12 @@
   /** How much of the conversation the model is sent. Odd, so it starts with the user. */
   const REMEMBERED = 21;
 
-  let { messages = $bindable(), onsignedout }: { messages: Message[]; onsignedout: () => void } = $props();
+  /** `above` is the height of what is over the chat, in pixels. */
+  let {
+    messages = $bindable(),
+    onsignedout,
+    above,
+  }: { messages: Message[]; onsignedout: () => void; above: number } = $props();
 
   let version = $state.raw(remembered());
   /** Two ways to have a face: knobs the page draws itself, or pictures sent as they are played. */
@@ -33,17 +54,22 @@
   moving.onwords = (text) => {
     if (writing === null) return;
     writing += text;
-    follow();
+    now = moving.picture ?? now;
   };
   /** Ends the stream of the last reply, or of a new character, whose quiet frames may still be arriving. */
   let stream: AbortController | undefined;
 
   let draft = $state("");
   let writing = $state<string | null>(null);
+  /** The face as it said the last words, which goes beside them. */
+  let now = $state.raw<Uint8Array>();
+  /** Ends the reply being written. */
+  let turn: AbortController | undefined;
   let model = $state<"asleep" | "waking" | "awake">("asleep");
   let feeling = $state("");
   let error = $state("");
-  let log: HTMLElement;
+  /** What scrolls. It follows what is written for as long as it is at its end. */
+  let log = $state<HTMLElement | null>(null);
   let height = $state("100dvh");
 
   const status = $derived.by(() => {
@@ -114,33 +140,37 @@
     ensureAwake().catch(fail);
   }
 
-  async function follow() {
-    await tick();
-    log.scrollTop = log.scrollHeight;
+  /** What comes of `work`, unless the reply is stopped first. */
+  function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise((done, failed) => {
+      signal.addEventListener("abort", () => failed(signal.reason), { once: true });
+      work.then(done, failed);
+    });
   }
 
   /** A reply from a face with one expression a token. */
-  async function express(): Promise<End> {
+  async function express(signal: AbortSignal): Promise<End> {
     look("thinking", 0.7);
     let next = 0;
-    const tokens = reply(messages.slice(-REMEMBERED), version.id);
+    const tokens = reply(messages.slice(-REMEMBERED), version.id, signal);
     let step = await tokens.next();
     for (; !step.done; step = await tokens.next()) {
       const { text, frame } = step.value;
       await new Promise((done) => setTimeout(done, next - performance.now()));
       next = performance.now() + MS_PER_TOKEN;
+      signal.throwIfAborted();
       writing += text;
       player?.setKnobs(frame.knobs, { duration: MS_PER_TOKEN, holdGaze: true });
       feeling = `${frame.label} ${Math.round(frame.p * 100)}%, intensity ${Math.round(frame.intensity * 100)}%`;
-      follow();
+      now = player ? pack(player.bits) : now;
     }
     return step.value;
   }
 
   /** A reply from a face that moves. It is over when the last word has been shown. */
-  async function perform(): Promise<End> {
+  async function perform(reply: AbortController): Promise<End> {
     stream?.abort();
-    stream = new AbortController();
+    stream = reply;
     moving.stop();
     const { signal } = stream;
     const portrait = version.portrait ? character.portrait : undefined;
@@ -158,7 +188,7 @@
       }
       throw new Error("the reply was cut off");
     } catch (e) {
-      moving.stop();
+      if (!signal.aborted) moving.stop();
       throw e;
     }
   }
@@ -173,8 +203,20 @@
     if (!signal.aborted) moving.stop();
   }
 
-  async function send(event: SubmitEvent) {
+  function stop() {
+    turn?.abort();
+    moving.cut();
+  }
+
+  /** Enter sends, and with Shift it starts a new line. Not while it is choosing a word of Japanese, say. */
+  function pressed(event: KeyboardEvent) {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
+    send();
+  }
+
+  async function send(event?: SubmitEvent) {
+    event?.preventDefault();
     const said = draft.trim();
     if (!said || writing !== null) return;
     draft = "";
@@ -182,21 +224,32 @@
     feeling = "";
     messages.push({ role: "user", content: said });
     writing = "";
-    follow();
+    now = undefined;
+    const reply = (turn = new AbortController());
+    const { signal } = reply;
+    // Wherever the reader was in the conversation, it goes on at its end.
+    tick().then(() => log?.scrollTo(0, log.scrollHeight));
+    const keep = () => messages.push({ role: "assistant", content: writing!, by: shortName(version), face: now });
     try {
-      await ensureAwake();
-      const end = await (version.kind === "moving" ? perform() : express());
+      await unlessStopped(ensureAwake(), signal);
+      const end = await unlessStopped(version.kind === "moving" ? perform(reply) : express(signal), signal);
       if (!writing.trim()) throw new Error("the model said nothing");
-      messages.push({ role: "assistant", content: writing, by: shortName(version) });
+      keep();
       if (end.cut) feeling = "stopped at the length limit; say “go on” for more";
       seen();
     } catch (e) {
+      if (signal.aborted && writing.trim()) {
+        keep();
+        feeling = "stopped";
+        look("neutral");
+        return;
+      }
       // Put the message back, so the next one still follows a reply and nothing is retyped.
       messages.pop();
       draft ||= said;
       feeling = "";
       look(model === "asleep" ? "sleepy" : "neutral");
-      fail(e);
+      if (!signal.aborted) fail(e);
     } finally {
       writing = null;
     }
@@ -251,162 +304,126 @@
     const fit = () => {
       height = `${measure()}px`;
       if (viewport!.scale === 1) window.scrollTo(0, 0);
-      follow();
     };
     if (viewport) measure();
     viewport?.addEventListener("resize", fit);
     return () => {
       viewport?.removeEventListener("resize", fit);
       root.classList.remove("typing");
+      turn?.abort();
       stream?.abort();
       clearTimeout(dozing);
     };
   });
 </script>
 
-{#snippet said(role: Message["role"], name: string, text: string)}
-  <p class={role}><b>{name} &gt;</b> {text}</p>
+{#snippet spoken(by: string, text: string, face?: Uint8Array)}
+  <Row>
+    <MessageAvatar>{#if face}<Bitmap frames={face} at={0} />{/if}</MessageAvatar>
+    <MessageContent>
+      <!-- Every Bit goes by Bit. Which one it was is in the tooltip. -->
+      <MessageHeader title={by}>{by.replace(/^Bit .*/, "Bit")}</MessageHeader>
+      <p>{text || "…"}</p>
+    </MessageContent>
+  </Row>
 {/snippet}
 
-<main style:height="calc({height} - var(--nav))">
-  <section class="stage">
-    <div class="face" role="img" aria-label="The model's face">
+<main
+  class="flex flex-col lg:flex-row-reverse"
+  style:height="calc({height} - {above}px)"
+>
+  <section
+    aria-label="The face"
+    class="stage relative flex shrink-0 flex-col items-center justify-center gap-3 px-3 pb-3 lg:dots-l lg:min-h-0 lg:flex-1 lg:gap-5 lg:px-5 lg:pt-6 lg:pb-7"
+  >
+    <div class="face grid place-items-center" role="img" aria-label="The model's face">
       {#if version.kind === "moving"}
         <Live {moving} still={model === "awake" ? undefined : version.portrait ? bytes(character.portrait) : ASLEEP} />
       {:else if player}
         <Face {player} />
       {/if}
     </div>
-    <p class={["status", { error }]} role="status">{status}</p>
+    <p class={["status text-center font-label text-note", error ? "text-ink" : "text-quiet"]} role="status">{status}</p>
 
-    <div class="pickers">
-      <select
-        aria-label="Version of the face"
-        value={version.id}
-        onchange={(e) => pick(e.currentTarget.value)}
-        disabled={writing !== null}
-      >
-        {#each VERSIONS.toReversed() as v}
-          <option value={v.id}>{v.name}</option>
-        {/each}
-      </select>
+    <div class="pickers flex max-w-full shrink-0 flex-col items-center gap-3 lg:gap-5">
       {#if version.portrait}
         <Characters picked={character} onpick={become} disabled={writing !== null} />
       {/if}
+      <label class="flex max-w-full items-center gap-3 font-label text-nav">
+        Version
+        <NativeSelect value={version.id} onchange={(e) => pick(e.currentTarget.value)} disabled={writing !== null}>
+          {#each VERSIONS.toReversed() as v}
+            <NativeSelectOption value={v.id}>{v.name}</NativeSelectOption>
+          {/each}
+        </NativeSelect>
+      </label>
     </div>
   </section>
 
-  <section class="chat">
-    <div class="log" bind:this={log} role="log" aria-label="Conversation">
-      {#each messages as { role, content, by }}
-        {@render said(role, by ?? "User", content)}
-      {/each}
-      {#if writing !== null}{@render said("assistant", shortName(version), writing)}{/if}
-    </div>
+  <section aria-label="Conversation" class="chat flex min-h-0 min-w-0 flex-1 flex-col gap-3 pb-[max(12px,env(safe-area-inset-bottom))] lg:gap-6 lg:pb-7">
+    <MessageScroller.Provider autoScroll>
+      <MessageScroller.Root class="flex-1">
+        <MessageScroller.Viewport bind:ref={log} class="px-4.25 lg:px-8">
+          <MessageScroller.Content aria-label="Conversation" class="pt-3 pb-1 lg:pt-6">
+            {#each messages as { role, content, by, face }}
+              <MessageScroller.Item>
+                {#if role === "user"}
+                  <Bubble class="ml-auto"><BubbleContent><span class="sr-only">You said: </span>{content}</BubbleContent></Bubble>
+                {:else}
+                  {@render spoken(by ?? "Bit", content, face)}
+                {/if}
+              </MessageScroller.Item>
+            {/each}
+            {#if writing !== null}
+              <MessageScroller.Item>{@render spoken(shortName(version), writing, now)}</MessageScroller.Item>
+            {:else if messages.length}
+              <Button variant="action" size="inline" class="self-start text-note" onclick={clear}>Start over</Button>
+            {/if}
+          </MessageScroller.Content>
+        </MessageScroller.Viewport>
+        <MessageScroller.Button aria-label="Go to the newest message" />
+      </MessageScroller.Root>
+    </MessageScroller.Provider>
 
-    <form onsubmit={send}>
-      <input
+    <form onsubmit={send} class="flex items-end gap-2.5 px-4.25 lg:px-8">
+      <Textarea
         aria-label="Your message"
         placeholder="Say something"
         autocomplete="off"
         enterkeyhint="send"
-        maxlength="2000"
+        maxlength={2000}
+        class="max-h-39 flex-1"
         bind:value={draft}
         oninput={typed}
+        onkeydown={pressed}
       />
-      <button disabled={writing !== null || !draft.trim()}>Send</button>
-      <button type="button" onclick={clear} disabled={writing !== null || !messages.length}>
-        Clear
-      </button>
+      {#if writing === null}
+        <Button type="submit" class="w-24 px-0" disabled={!draft.trim()}>Send</Button>
+      {:else}
+        <Button variant="outline" class="w-24 px-0" onclick={stop}><Icon name="square" />Stop</Button>
+      {/if}
     </form>
   </section>
 </main>
 
 <style>
-  main {
-    display: flex;
-    flex-direction: column;
-    max-width: 40rem;
-    margin: 0 auto;
-    padding: 0.5rem 1rem max(1rem, env(safe-area-inset-bottom));
-  }
-  section {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-  }
-  .chat {
-    flex: 1;
-  }
   .face {
     /* Smaller on a short phone, in whole pixels of the face. */
-    --face: clamp(128px, round(down, 32svh, 32px), 224px);
-    display: grid;
-    place-items: center;
+    --face: clamp(96px, round(down, 24svh, 32px), 192px);
     min-height: var(--face);
   }
-  @media (min-width: 600px) {
-    .face {
-      --face: 320px;
-    }
-  }
-  .status {
-    margin: 0.5rem 0;
-    text-align: center;
-    font-size: 0.8rem;
-  }
-  .pickers {
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-  }
-  .error {
-    font-weight: bold;
-  }
-  select {
-    flex-shrink: 0;
-    align-self: center;
-    max-width: 100%;
-    margin-bottom: 0.75rem;
-  }
-  .log {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-  .log p {
-    margin: 0 0 0.75rem;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .user {
-    color: var(--user);
-  }
-  form {
-    display: flex;
-    gap: 0.5rem;
-    padding-top: 0.75rem;
-  }
-  /* One above the other: what does not fit is taken from the chat, which scrolls. */
-  @media (max-width: 799.98px) {
-    .stage {
-      position: relative;
-      flex: none;
-    }
-    /* With the keyboard up, only the face, its status beside it, and the chat. */
-    :global(.typing) main {
-      padding-bottom: 0.5rem;
+  /* One above the other: with the keyboard up, only the face, its status beside it, and the chat. */
+  @media (max-width: 1023.98px) {
+    :global(.typing) .stage {
+      padding-top: 0.5rem;
     }
     :global(.typing) .face {
-      --face: 128px;
-      margin-bottom: 0.5rem;
+      --face: 96px;
     }
     :global(.typing) .status {
       position: absolute;
-      top: 0;
-      right: 0;
+      top: 0.5rem;
+      right: 1rem;
       width: calc(50% - 4.5rem);
       text-align: right;
     }
@@ -415,23 +432,12 @@
     display: none;
   }
   /* Room for two halves: the chat on the left, and the face beside it. */
-  @media (min-width: 800px) {
-    main {
-      flex-direction: row-reverse;
-      max-width: 100rem;
-      padding-inline: 0;
-    }
-    section {
-      flex: 1;
-      padding-inline: 1.5rem;
-    }
-    .chat {
-      border-right: 1px solid var(--ink);
-    }
-    .face {
+  @media (min-width: 1024px) {
+    .stage .face {
       /* As large as fits, in whole pixels of the face. */
-      --face: round(down, min(100cqw, 100cqh, 512px), 32px);
-      flex: 1;
+      --face: round(down, min(100cqw, 100cqh, 384px), 32px);
+      align-self: stretch;
+      flex: 0 1 384px;
       min-height: 0;
       container-type: size;
     }

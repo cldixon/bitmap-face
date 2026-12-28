@@ -1,58 +1,12 @@
+@import "@expressing-machines/design/styles.css";
+@source "./";
+
 :root {
+  /* What web/face32/player.js is told to draw with. */
   --ink: #000;
   --paper: #fff;
-  /* What the person says. QuickDraw's blue, and its cyan on black. */
-  --user: #0000d4;
-  --nav: calc(2.75rem + env(safe-area-inset-top));
-  color-scheme: light dark;
 }
-/* Set by the chat while a phone's keyboard is up: no links, for the room they take. */
-:root.typing {
-  --nav: env(safe-area-inset-top);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #fff;
-    --paper: #000;
-    --user: #02abea;
-  }
-}
-* {
-  box-sizing: border-box;
-}
-html,
-body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font: 16px/1.5 ui-monospace, Menlo, Consolas, monospace;
-}
-input,
-select,
-button {
-  font: inherit;
-  color: inherit;
-  background: var(--paper);
-  border: 1px solid var(--ink);
-  border-radius: 0;
-  padding: 0.5rem 0.75rem;
-}
-input {
-  flex: 1;
-  min-width: 0;
-}
-button {
-  cursor: pointer;
-}
-button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-button:active:enabled {
-  background: var(--ink);
-  color: var(--paper);
-}
-:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
+/* Set by the chat while a phone's keyboard is up: no header, for the room it takes. */
+.typing header {
+  display: none;
 }

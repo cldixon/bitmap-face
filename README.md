@@ -41,7 +41,7 @@ is said only weakly shapes the expression.
 
 | | |
 | --- | --- |
-| [`app/`](app) | The website: Bun and Svelte |
+| [`app/`](app) | The website: Bun and Svelte. Its look is in [`packages/design`](app/packages/design) |
 | [`bitmap_face/direct/`](bitmap_face/direct) | Bit. Its training code is on the branches [`direct-head`](https://github.com/cldixon/expressing-machines/tree/direct-head) (Bit 1) and [`dot-2`](https://github.com/cldixon/expressing-machines/tree/dot-2) (Bit 2) |
 | [`bitmap_face/express/`](bitmap_face/express) | Runs Qwen and the faces together, live on [Modal](https://modal.com) |
 | [`bitmap_face/motion/`](bitmap_face/motion), [`wide/`](bitmap_face/wide), [`face32/`](bitmap_face/face32) | The earlier Faces |

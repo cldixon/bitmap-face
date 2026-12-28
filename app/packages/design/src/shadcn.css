@@ -1,0 +1,27 @@
+/*
+ * The names shadcn-svelte's components are written with, in terms of ours, so that a newly added one
+ * is black, white and square before anybody has touched it. It still has to be drawn like the rest.
+ */
+@theme inline {
+  --color-background: var(--color-paper);
+  --color-foreground: var(--color-ink);
+  --color-card: var(--color-paper);
+  --color-card-foreground: var(--color-ink);
+  --color-popover: var(--color-paper);
+  --color-popover-foreground: var(--color-ink);
+  --color-primary: var(--color-ink);
+  --color-primary-foreground: var(--color-paper);
+  --color-secondary: var(--color-said);
+  --color-secondary-foreground: var(--color-ink);
+  --color-muted: var(--color-said);
+  --color-muted-foreground: var(--color-quiet);
+  --color-accent: var(--color-said);
+  --color-accent-foreground: var(--color-ink);
+  --color-destructive: var(--color-ink);
+  --color-border: var(--color-ink);
+  --color-input: var(--color-ink);
+  --color-ring: var(--color-ink);
+  --text-xs: var(--text-tag);
+  --text-sm: var(--text-label);
+  --text-base: var(--text-label);
+}

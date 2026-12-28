@@ -1,10 +1,22 @@
 <script lang="ts">
+  /** Asks for the password. It is the server that keeps others out, by refusing whatever needs one. */
+  import { Button, Dialog, Input } from "@expressing-machines/design";
+  import { onMount } from "svelte";
   import { signIn } from "./lib/api";
 
-  let { onsignedin }: { onsignedin: () => void } = $props();
+  /** `what` needs it, and `above` is the height of the header, in pixels. */
+  let { what, above, onsignedin, onclose }: { what: string; above: number; onsignedin: () => void; onclose: () => void } =
+    $props();
   let password = $state("");
   let error = $state("");
   let busy = $state(false);
+  let field = $state<HTMLInputElement | null>(null);
+
+  // After the box has taken the focus for itself.
+  onMount(() => {
+    const later = setTimeout(() => field?.focus());
+    return () => clearTimeout(later);
+  });
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -14,31 +26,29 @@
       await signIn(password);
       onsignedin();
     } catch (e) {
-      error = (e as Error).message;
+      error = `${(e as Error).message}.`.replace(/^./, (c) => c.toUpperCase());
+      field?.select();
     } finally {
       busy = false;
     }
   }
 </script>
 
-<form onsubmit={submit}>
-  <label for="password">Password</label>
-  <div>
-    <input id="password" type="password" autocomplete="current-password" bind:value={password} />
-    <button disabled={busy || !password}>Enter</button>
-  </div>
-  <p role="alert">{error}</p>
-</form>
-
-<style>
-  form {
-    max-width: 24rem;
-    margin: 25vh auto 0;
-    padding: 0 1rem;
-  }
-  div {
-    display: flex;
-    gap: 0.5rem;
-    margin-top: 0.5rem;
-  }
-</style>
+<Dialog title="Password" {above} {onclose}>
+  <form onsubmit={submit} class="flex flex-col gap-5">
+    <p class="leading-8">{what} needs a password for now. Home and Datasets are open to everyone.</p>
+    <div class="flex gap-2.5">
+      <Input
+        type="password"
+        aria-label="Password"
+        aria-invalid={!!error}
+        autocomplete="current-password"
+        class="flex-1"
+        bind:ref={field}
+        bind:value={password}
+      />
+      <Button type="submit" disabled={busy || !password}>Enter</Button>
+    </div>
+    <p role="alert" class="font-label text-note empty:hidden">{error}</p>
+  </form>
+</Dialog>

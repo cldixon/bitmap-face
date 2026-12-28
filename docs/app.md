@@ -7,6 +7,13 @@ browser ──> app/server (Bun, on Railway) ──> bitmap_face/express/modal_s
 The server keeps the Modal key, so the browser never sees it. The GPU sleeps two minutes after the last
 message, and the first message after that waits about half a minute.
 
+Anyone can see the pages, the clips and the dataset examples. Chat and Annotations ask for a password, and the
+server refuses their requests without it. After ten wrong passwords from one address, or 300 from everywhere,
+nobody there can try for 15 minutes.
+
+Colours, type, components and icons all come from one package,
+[`app/packages/design`](../app/packages/design/README.md).
+
 ## Run it
 
 ```sh
@@ -37,6 +44,8 @@ the `dot-` ids, because saved clips and answers go by them.
 
 Annotations, dataset examples and pre-drawn clips live on the Railway volume. They partly come from
 non-commercial recordings, so keep them out of this repository.
+The site shows dataset examples to anyone, so a new source needs its credit and licence in
+`app/src/lib/datasets.ts`.
 
 ```sh
 export FACE_CHAT_URL=https://...  ANNOTATIONS_KEY=...
@@ -47,4 +56,4 @@ python -m bitmap_face.datasets examples.json                    # dataset exampl
 ```
 
 To ask a new kind of question, add a mode to `app/src/lib/tasks.ts` and its buttons to
-`app/src/Annotate.svelte`. When a dataset changes, update `app/src/lib/datasets.ts`.
+`app/src/Annotate.svelte`. A clip pushed with `"asked": false` is kept but makes no question. When a dataset changes, update `app/src/lib/datasets.ts`.

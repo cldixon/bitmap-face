@@ -1,16 +1,20 @@
 <script lang="ts">
+  import { SiteHeader } from "@expressing-machines/design";
   import Annotate from "./Annotate.svelte";
   import Chat from "./Chat.svelte";
-  import Compare from "./Compare.svelte";
   import Datasets from "./Datasets.svelte";
   import Intro from "./Intro.svelte";
   import SignIn from "./SignIn.svelte";
   import { type Message, signedIn } from "./lib/api";
 
+  const NAME = "Expressing Machines";
+  /** Whether the password has been given, which only Chat and Annotations need. */
   let access = $state<"loading" | "out" | "in">("loading");
   let page = $state(location.hash);
   // Kept here, so that a look at the other page does not end the conversation.
   let messages = $state<Message[]>([]);
+  /** The header's height, which the pages that fill the screen leave for it. It is 0 while it is hidden. */
+  let header = $state(0);
 
   signedIn().then(
     (yes) => (access = yes ? "in" : "out"),
@@ -18,57 +22,43 @@
   );
   /** A dataset has a page of its own, under #datasets/ and its id. */
   const datasets = $derived(page === "#datasets" || page.startsWith("#datasets/"));
-  /** Where the address leads without a page in it. */
-  const intro = $derived(!["#chat", "#annotate", "#compare"].includes(page) && !datasets);
+  const chat = $derived(page === "#chat");
+  // It was called Annotate, so that address still leads there.
+  const annotate = $derived(page === "#annotations" || page === "#annotate");
+  const pages = $derived([
+    { name: "Chat", href: "#chat", current: chat },
+    { name: "Annotations", href: "#annotations", current: annotate },
+    { name: "Datasets", href: "#datasets", current: datasets },
+  ]);
   const onsignedout = () => (access = "out");
 </script>
 
 <svelte:window onhashchange={() => (page = location.hash)} />
 
-{#if access === "in"}
-  <nav>
-    <a href="#intro" aria-current={intro ? "page" : undefined}>Intro</a>
-    <a href="#chat" aria-current={page === "#chat" ? "page" : undefined}>Chat</a>
-    <a href="#annotate" aria-current={page === "#annotate" ? "page" : undefined}>Annotate</a>
-    <a href="#compare" aria-current={page === "#compare" ? "page" : undefined}>Compare</a>
-    <a href="#datasets" aria-current={datasets ? "page" : undefined}>Datasets</a>
-  </nav>
-  {#if intro}
-    <Intro />
-  {:else if page === "#annotate"}
-    <Annotate {onsignedout} />
-  {:else if page === "#compare"}
-    <Compare {onsignedout} />
-  {:else if datasets}
-    <Datasets id={page.split("/")[1]} {onsignedout} />
-  {:else}
-    <Chat bind:messages {onsignedout} />
-  {/if}
-{:else if access === "out"}
-  <SignIn onsignedin={() => (access = "in")} />
-{/if}
+<div bind:offsetHeight={header} class="pt-[env(safe-area-inset-top)]"><SiteHeader name={NAME} {pages} /></div>
 
-<style>
-  nav {
-    display: flex;
-    align-items: end;
-    justify-content: center;
-    /* Five links on one line of the narrowest phone. */
-    gap: clamp(0rem, 6vw - 1.1rem, 1.5rem);
-    height: var(--nav);
-    font-size: min(1rem, 3.6vw);
-  }
-  a {
-    padding: 0.5rem clamp(0.2rem, 1.5vw, 0.5rem);
-    color: inherit;
-    text-decoration: none;
-  }
-  :global(.typing) a {
-    display: none;
-  }
-  a[aria-current] {
-    text-decoration: underline;
-    text-decoration-thickness: 2px;
-    text-underline-offset: 0.3em;
-  }
-</style>
+{#if chat || annotate}
+  <!-- Without the password they are only there to be seen. -->
+  <div inert={access !== "in"}>
+    {#if chat}
+      <Chat bind:messages {onsignedout} above={header} />
+    {:else}
+      {#key access === "in"}
+        <Annotate locked={access !== "in"} {onsignedout} above={header} />
+      {/key}
+    {/if}
+  </div>
+  {#if access === "out"}
+    <SignIn
+      what={chat ? "Chatting with Bit" : "Data annotation"}
+      above={header}
+      onsignedin={() => (access = "in")}
+      onclose={() => (location.hash = "#intro")}
+    />
+  {/if}
+{:else if datasets}
+  <Datasets id={page.split("/")[1]} />
+{:else}
+  <!-- Also where the address leads without a page in it. -->
+  <Intro {pages} />
+{/if}

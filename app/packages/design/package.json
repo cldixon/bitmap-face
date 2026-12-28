@@ -1,0 +1,22 @@
+{
+  "name": "@expressing-machines/design",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles.css"
+  },
+  "dependencies": {
+    "@fontsource/eb-garamond": "^6.0.1",
+    "@fontsource/geist-pixel": "^6.0.0",
+    "@fontsource/pixelify-sans": "^6.0.0",
+    "@shadcn-svelte/primitives": "^0.0.1",
+    "bits-ui": "2.24.3",
+    "clsx": "^2.1.1",
+    "tailwind-merge": "^3.7.3",
+    "tailwind-variants": "^4.2.1"
+  },
+  "peerDependencies": {
+    "svelte": "^5.33.0"
+  }
+}
