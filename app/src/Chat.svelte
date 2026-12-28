@@ -377,7 +377,7 @@
             {#if writing !== null}
               <MessageScroller.Item>{@render spoken(shortName(version), writing, now)}</MessageScroller.Item>
             {:else if messages.length}
-              <Button variant="link" size="inline" class="self-start text-note" onclick={clear}>Start over</Button>
+              <Button variant="action" size="inline" class="self-start text-note" onclick={clear}>Start over</Button>
             {/if}
           </MessageScroller.Content>
         </MessageScroller.Viewport>

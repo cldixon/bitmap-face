@@ -251,7 +251,7 @@
             <span class={["w-16 shrink-0", { "opacity-40": done && !done.of }]}><Bitmap frames={FACES[id]} at={0} /></span>
             <span class="flex min-w-0 flex-1 flex-col md:flex-row md:items-center md:gap-5">
               <span class="flex-1">
-                <span class="font-label text-label text-link underline underline-offset-4 group-hover:group-enabled:bg-link group-hover:group-enabled:text-paper">{title}</span>
+                <span class="font-label text-label action">{title}</span>
                 <span class="block leading-7.5">{about}</span>
               </span>
               <span class="flex flex-wrap gap-x-3 font-label text-note text-quiet md:flex-col md:items-end">
@@ -276,9 +276,9 @@
     style:min-height="min(calc(100svh - {above}px), 860px)"
   >
     <header class="grid grid-cols-[auto_1fr_auto] items-center gap-2">
-      <Button variant="link" size="inline" class="text-note" onclick={menu}>All tasks</Button>
+      <Button variant="action" size="inline" class="text-note" onclick={menu}>All tasks</Button>
       <h1 class="truncate text-center font-label text-note md:pixel-title">{MODES[mode].title}</h1>
-      <Button variant="link" size="inline" class="text-note" onclick={undo} disabled={!history.length || saving}>Undo</Button>
+      <Button variant="action" size="inline" class="text-note" onclick={undo} disabled={!history.length || saving}>Undo</Button>
     </header>
 
     {#if item}
@@ -320,7 +320,7 @@
         <div class="h-full bg-ink" style:width="{(100 * (frame + 1)) / length}%"></div>
         <!-- Where the reply begins, and the moments that looked off. -->
         {#if item.words}<i class="absolute -top-1.5 h-5 w-0.5 bg-ink outline outline-paper" style:left="{(100 * item.words.said[0]! * item.fps) / length}%"></i>{/if}
-        {#each marks as at}<b class="absolute -top-1.5 h-5 w-1 bg-link outline outline-paper" style:left="{(100 * at * item.fps) / length}%"></b>{/each}
+        {#each marks as at}<b class="absolute -top-1.5 h-5 w-1 bg-ink outline outline-paper" style:left="{(100 * at * item.fps) / length}%"></b>{/each}
       </div>
 
       {#if task === "compare"}

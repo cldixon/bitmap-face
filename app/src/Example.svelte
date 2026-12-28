@@ -124,6 +124,6 @@
     stroke-dasharray: 2 4;
   }
   .now {
-    stroke: var(--color-link);
+    stroke: var(--color-quiet);
   }
 </style>

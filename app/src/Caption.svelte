@@ -34,7 +34,7 @@
   <span class={["col-start-1 row-start-1 grid gap-1", { invisible: !whole }]}>
     <span class="text-quiet">Other person: {words.user}</span>
     <span>Face: {words.reply}</span>
-    {#if still}<span class="text-link underline underline-offset-4">Tap to play</span>{/if}
+    {#if still}<span class="action">Tap to play</span>{/if}
   </span>
   {#if !whole}
     <span class="col-start-1 row-start-1">

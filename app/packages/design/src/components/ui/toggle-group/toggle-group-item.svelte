@@ -15,7 +15,7 @@
 	bind:ref
 	data-slot="toggle-group-item"
 	class={cn(
-		"flex shrink-0 flex-col items-center border-2 border-transparent bg-paper font-label text-tag text-ink data-[state=on]:border-ink disabled:cursor-default disabled:opacity-40 [@media(hover:hover)]:hover:enabled:border-link",
+		"flex shrink-0 flex-col items-center border-2 border-transparent bg-paper font-label text-tag text-ink data-[state=on]:border-ink disabled:cursor-default disabled:opacity-40 not-data-[state=on]:enabled:hover:border-said",
 		className
 	)}
 	{value}

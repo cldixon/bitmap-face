@@ -16,7 +16,7 @@
   --color-quiet: #666666;
   /* The box around what the person says. */
   --color-said: #e2e2e2;
-  /* Links in the text, and whatever is pointed at. */
+  /* Words that lead to another page or site, and nothing else. */
   --color-link: #0000d4;
 
   /* The name and the headings, and nothing smaller: its small letters are hard to tell apart. */

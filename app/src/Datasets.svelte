@@ -24,7 +24,6 @@
   });
 
   const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
-  const LINK = "pressable text-link underline underline-offset-4";
 </script>
 
 {#snippet fact(name: string, value: string)}
@@ -37,7 +36,7 @@
 {#if one}
   <main class="mx-auto flex max-w-wide flex-col gap-10 px-5 pt-3 pb-18">
     <header class="flex flex-col gap-5">
-      <a href="#datasets" class="{LINK} self-start font-label text-note">All datasets</a>
+      <a href="#datasets" class="link self-start font-label text-note">All datasets</a>
       <div class="flex items-center gap-4 md:gap-6">
         <span class="w-16 shrink-0 md:w-24" aria-hidden="true"><Bitmap frames={pictures(one.icon)} at={0} /></span>
         <div class="flex flex-col gap-1">
@@ -58,8 +57,8 @@
         <dd class="flex flex-col gap-2">
           {#each one.sources as { name, licence, url, credit }}
             <div>
-              {#if url}<a href={url} target="_blank" rel="noreferrer" class={LINK}>{name}</a>{:else}{name}{/if}{#if licence}, <a
-                  href={licence.url} target="_blank" rel="noreferrer" class={LINK}>{licence.name}</a
+              {#if url}<a href={url} target="_blank" rel="noreferrer" class="link">{name}</a>{:else}{name}{/if}{#if licence}, <a
+                  href={licence.url} target="_blank" rel="noreferrer" class="link">{licence.name}</a
                 >{/if}
               {#if credit}<p class="leading-7.5 text-quiet">{credit}</p>{/if}
             </div>
@@ -107,8 +106,8 @@
     </section>
 
     <nav aria-label="Other datasets" class="flex flex-wrap justify-between gap-x-8 gap-y-3 font-label text-note">
-      {#if DATASETS[at - 1]}<a class={LINK} href="#datasets/{DATASETS[at - 1]!.id}">Previous: {DATASETS[at - 1]!.name}</a>{/if}
-      {#if DATASETS[at + 1]}<a class="{LINK} ml-auto" href="#datasets/{DATASETS[at + 1]!.id}">Next: {DATASETS[at + 1]!.name}</a>{/if}
+      {#if DATASETS[at - 1]}<a class="link" href="#datasets/{DATASETS[at - 1]!.id}">Previous: {DATASETS[at - 1]!.name}</a>{/if}
+      {#if DATASETS[at + 1]}<a class="link ml-auto" href="#datasets/{DATASETS[at + 1]!.id}">Next: {DATASETS[at + 1]!.name}</a>{/if}
     </nav>
   </main>
 {:else}
@@ -133,7 +132,7 @@
                 <span class="w-16 shrink-0" aria-hidden="true"><Bitmap frames={pictures(d.icon)} at={0} /></span>
                 <span class="flex min-w-0 flex-1 flex-col md:flex-row md:items-center md:gap-5">
                   <span class="flex-1">
-                    <span class="font-label text-label text-link underline underline-offset-4 group-hover:bg-link group-hover:text-paper">{d.name}</span>
+                    <span class="font-label text-label link">{d.name}</span>
                     <span class="block leading-7.5">{d.about}</span>
                   </span>
                   <span class="font-label text-note text-quiet">{d.size}, {d.status}</span>

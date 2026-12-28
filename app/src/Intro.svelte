@@ -119,7 +119,7 @@
     {#each LOOK as { name, href, about }}
       <div class="dots-b flex flex-wrap gap-x-6 py-3.5">
         <dt class="w-30 shrink-0 font-label">
-          <a {href} class="pressable text-link underline underline-offset-4">{name}</a>
+          <a {href} class="link">{name}</a>
         </dt>
         <dd class="flex-[1_1_280px]">{about}</dd>
       </div>

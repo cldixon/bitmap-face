@@ -9,7 +9,7 @@
   {#each columns as { title, links }}
     <div class="flex flex-col gap-1">
       <span class="text-quiet">{title}</span>
-      {#each links as { name, href }}<a {href} class="pressable -mx-1 px-1 py-0.75">{name}</a>{/each}
+      {#each links as { name, href }}<a {href} class="nav-link py-0.75">{name}</a>{/each}
     </div>
   {/each}
   <span class="ml-auto self-end text-quiet">{note}</span>
