@@ -77,7 +77,6 @@
     It can take on a character too. Here are four more, each drawn from a single starting picture and saying the same words as
     the face above.
   </p>
-  <p>It is still an experiment. Expect a stray pixel now and then, or a look that doesn't fit the words.</p>
 
   <a class="start" href="#chat">Start a chat</a>
   <p class="small">After a quiet spell, the first reply takes about half a minute.</p>
@@ -87,11 +86,6 @@
     <div><dt><a href="#compare">Compare</a></dt><dd>See the versions of the face side by side.</dd></div>
     <div><dt><a href="#datasets">Datasets</a></dt><dd>Look at what the faces learn from.</dd></div>
   </dl>
-
-  <p class="small">
-    An independent project, inspired by Susan Kare's icons for the early Macintosh. The faces on this page were drawn earlier
-    by our model Bit 2.1, for words we wrote.
-  </p>
 </main>
 
 <style>
