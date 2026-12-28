@@ -3,7 +3,7 @@
    * The words of a performance, short enough at a time to be read in one glance with the
    * face, and whose they are: a clip begins while the other person is still talking.
    */
-  import { phraseAt, phrases } from "./lib/caption";
+  import { phraseAt, phrases, spokenBy } from "./lib/caption";
   import type { Words } from "./lib/tasks";
 
   type Props = {
@@ -21,6 +21,8 @@
   const reply = $derived(words.reply.split(" "));
   const starts = $derived(phrases(reply));
   const phrase = $derived(phraseAt(starts, words.said, seconds));
+  /** A clip goes on for a moment after the reply, with the face at rest. */
+  const over = $derived(seconds > spokenBy(reply, words.said));
 </script>
 
 <button class="caption" {onclick} aria-label="Play from the start">
@@ -32,7 +34,7 @@
   </span>
   {#if !whole && phrase}
     <span>
-      <b class="now">Speaking</b>
+      <b class="now">{over ? "Finished" : "Speaking"}</b>
       <span class="phrase">
         {#each reply.slice(...phrase) as word, i}<span class={{ said: seconds >= words.said[phrase[0] + i]! }}>{word}</span>{" "}{/each}
       </span>

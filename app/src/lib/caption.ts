@@ -17,13 +17,24 @@ export function phrases(words: string[]): number[] {
   return starts;
 }
 
-/** The words on show at a moment, as [from, to), or null before the first phrase. */
+/** How long a phrase stays after its last word begins, unless the next word comes sooner. */
+const LINGER = 0.3;
+
+/**
+ * The words on show at a moment, as [from, to), or null before the first phrase. A phrase is
+ * shown a little early, to be read, but never before the last word of the one it replaces is said.
+ */
 export function phraseAt(starts: number[], said: number[], seconds: number, early = 0.25): [number, number] | null {
-  const next = starts.findIndex((i) => said[i]! - early > seconds);
+  const shown = (i: number) => Math.max(said[i]! - early, i ? Math.min(said[i]!, said[i - 1]! + LINGER) : 0);
+  const next = starts.findIndex((i) => shown(i) > seconds);
   if (next === 0) return null;
   const at = next < 0 ? starts.length - 1 : next - 1;
   return [starts[at]!, starts[at + 1] ?? said.length];
 }
+
+/** When the last word ends, in seconds: the length `spoken_at` in bitmap_face/motion/words.py gives it. */
+export const spokenBy = (words: string[], said: number[]): number =>
+  (said.at(-1) ?? 0) + 0.12 + 0.045 * (words.at(-1)?.length ?? 0);
 
 /** Long enough to read an exchange before it is played, in milliseconds. */
 export const readingTime = (words?: { user: string; reply: string }): number =>
