@@ -10,7 +10,7 @@
       <a
         {href}
         aria-current={current ? "page" : undefined}
-        class="nav-link px-1.5 py-2.5 aria-[current=page]:bg-ink aria-[current=page]:text-paper aria-[current=page]:no-underline md:px-3">{name}</a
+        class="nav-link px-1.5 py-2.5 md:px-3">{name}</a
       >
     {/each}
   </nav>

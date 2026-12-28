@@ -6,7 +6,7 @@ border of its own.
 | Where | What |
 | --- | --- |
 | `src/tokens.css` | Colours, type, spacing and lines. The Paper file has the same tokens under the same names, so change both |
-| `src/styles.css` | What a page imports: fonts, tokens, the few classes Tailwind lacks (`line`, `dots-t`, `pixel-title`, `link`, `action`, `nav-link`) |
+| `src/styles.css` | What a page imports: fonts, tokens, the few classes Tailwind lacks (`line`, `dots-t`, `page-title`, `pixel-title`, `link`, `action`, `nav-link`) |
 | `src/shadcn.css` | shadcn-svelte's names for things, in terms of our tokens |
 | `src/components/ui/` | shadcn-svelte's components, redrawn. How they behave is theirs, how they look is ours |
 | `src/components/` | Parts that are only ours, such as the header |
@@ -33,8 +33,11 @@ plain box, over a page that fades.
 
 **Blue is for links.** `link` is for words that lead to another page or site, and nothing else is ever blue. Words that do
 something where you are, such as Undo, are `action` (or `<Button variant="action">`): black, with a line under them. Links
-in the header and footer are `nav-link`: black, with a thin gray line under a pointer. The page you are on is white on
-black. Buttons turn gray under a pointer, and what has the keyboard gets a black line around it.
+in the header and footer are `nav-link`: black, with a thin gray line under a pointer. The page you are on has a
+black line under it. Buttons turn gray under a pointer, and what has the keyboard gets a black line around it.
+
+**A page starts with its name.** `page-title` is for that alone, in the same words as the header, with a gray line or two
+under it saying what is there. `pixel-title` is for the headings below.
 
 **There is no dark mode for now.** Every colour comes from the five tokens, so one could come back by giving them other
 values, for the whole site or under one page. The faces are drawn by hand in black on white (`Live.svelte`,

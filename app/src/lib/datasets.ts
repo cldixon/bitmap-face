@@ -277,7 +277,7 @@ export const DATASETS: Dataset[] = [
     id: "picks",
     stage: "refine",
     name: "Picks by hand",
-    about: "Which take is better, answered on the Annotate page.",
+    about: "Which take is better, answered on the Annotations page.",
     icon: "AAAAAAAf+AAAYAYAAYABgAIAAEAEAAAgCOAAEBMcAAgQAAAIIAAHBCAAOMRAAAACQAAAAkDwDwJA8A8CQPAPAkBgBgJAAAACQAAAAkAAAAJAAAACIAAABCAIAAQQF+AIEAAYCAgAABAEAAAgAgAAQAGAAYAAYAYAAB/4AAAAAAA=",
     status: "collecting",
     size: "100 answers so far",
@@ -353,7 +353,7 @@ export const DATASETS: Dataset[] = [
   },
 ];
 
-/** What an example is made of. Pictures are base64, 128 bytes each, as on the Annotate page. */
+/** What an example is made of. Pictures are base64, 128 bytes each, as on the Annotations page. */
 export type Part =
   | { show: "clip"; label: string; frames: string }
   | { show: "stills"; label: string; frames: string }

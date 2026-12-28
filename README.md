@@ -394,7 +394,7 @@ phone  --password-->  app/server (Bun, on Railway)  --Modal key-->  modal_serve.
 What it looks like is in one place, the package `app/packages/design`: its tokens, components and icons, and how to
 add to them, are in the README there.
 
-Anyone can see the pages. Chat and Annotate open behind a box that asks for the password, and the server
+Anyone can see the pages. Chat and Annotations open behind a box that asks for the password, and the server
 refuses what they do without it: only the pages, the clips and the examples of the Datasets page are public.
 After ten wrong passwords from one address, or 300 from everywhere, nobody there can try for 15 minutes.
 
@@ -466,7 +466,7 @@ version 7 can't check Svelte files under Bun yet
 
 ### Annotating
 
-The Annotate page plays performances and records what a person thinks of them:
+The Annotations page plays performances and records what a person thinks of them:
 which of two is better, whether one works and what is off about it, or what a face
 seems to feel when its words are hidden. A fourth task compares two models on lines
 that are never trained on; its answers are a separate set all the way to the export.

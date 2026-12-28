@@ -38,6 +38,10 @@
   font: 500 var(--text-title) / var(--text-title--line-height) var(--font-pixel);
   font-variant-ligatures: none;
 }
+@utility page-title {
+  font: 500 var(--text-page) / var(--text-page--line-height) var(--font-pixel);
+  font-variant-ligatures: none;
+}
 /* Blue is for these alone: words that lead to another page or site. */
 @utility link {
   color: var(--color-link);
@@ -68,14 +72,18 @@
     }
   }
 }
-/* Links in the header and the footer, where it is plain that they are links: a thin line under a pointer. */
+/* Links in the header and the footer, where it is plain that they are links: a thin line under a pointer, and a black
+   one under the page you are on. */
 @utility nav-link {
   text-underline-offset: 5px;
-  &:active {
+  &[aria-current="page"] {
+    text-decoration: underline 1px var(--color-ink);
+  }
+  &:active:not([aria-current]) {
     text-decoration: underline 1px var(--color-quiet);
   }
   @media (hover: hover) {
-    &:hover {
+    &:hover:not([aria-current]) {
       text-decoration: underline 1px var(--color-quiet);
     }
   }

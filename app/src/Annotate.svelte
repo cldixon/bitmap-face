@@ -236,9 +236,9 @@
 
 {#if !mode}
   <main class="mx-auto flex max-w-wide flex-col gap-8 px-5 pt-6 pb-18 md:pt-10">
-    <div class="flex max-w-160 flex-col gap-4">
-      <h1 class="pixel-title">Judge some performances</h1>
-      <p>Pick a kind of question. Each one is short, you can stop at any time, and your answers are saved.</p>
+    <div class="flex max-w-160 flex-col gap-2">
+      <h1 class="page-title">Annotations</h1>
+      <p class="text-quiet">Pick a kind of question. Each one is short, you can stop at any time, and your answers are saved.</p>
     </div>
     <ul class="dots-t">
       {#each choices as { id, title, about, task, done }}

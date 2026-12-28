@@ -26,6 +26,9 @@
   /* What there is to read. */
   --font-read: "EB Garamond", Georgia, serif;
 
+  /* The name of a page, at its top. */
+  --text-page: 42px;
+  --text-page--line-height: 48px;
   --text-title: 30px;
   --text-title--line-height: 36px;
   --text-body: 22px;

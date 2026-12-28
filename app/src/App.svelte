@@ -8,7 +8,7 @@
   import { type Message, signedIn } from "./lib/api";
 
   const NAME = "Expressing Machines";
-  /** Whether the password has been given, which only Chat and Annotate need. */
+  /** Whether the password has been given, which only Chat and Annotations need. */
   let access = $state<"loading" | "out" | "in">("loading");
   let page = $state(location.hash);
   // Kept here, so that a look at the other page does not end the conversation.
@@ -23,10 +23,11 @@
   /** A dataset has a page of its own, under #datasets/ and its id. */
   const datasets = $derived(page === "#datasets" || page.startsWith("#datasets/"));
   const chat = $derived(page === "#chat");
-  const annotate = $derived(page === "#annotate");
+  // It was called Annotate, so that address still leads there.
+  const annotate = $derived(page === "#annotations" || page === "#annotate");
   const pages = $derived([
     { name: "Chat", href: "#chat", current: chat },
-    { name: "Annotate", href: "#annotate", current: annotate },
+    { name: "Annotations", href: "#annotations", current: annotate },
     { name: "Datasets", href: "#datasets", current: datasets },
   ]);
   const onsignedout = () => (access = "out");

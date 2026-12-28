@@ -21,7 +21,7 @@
     { id: "grandparent", name: "Grandparent" },
   ];
   const LOOK = [
-    { name: "Annotate", href: "#annotate", about: "Judge short performances. Your answers are saved." },
+    { name: "Annotations", href: "#annotations", about: "Judge short performances. Your answers are saved." },
     { name: "Datasets", href: "#datasets", about: "Look at what the faces learn from." },
   ];
   /** Stillness between two showings. */
@@ -118,7 +118,7 @@
   <dl class="dots-t">
     {#each LOOK as { name, href, about }}
       <div class="dots-b flex flex-wrap gap-x-6 py-3.5">
-        <dt class="w-30 shrink-0 font-label">
+        <dt class="w-34 shrink-0 font-label">
           <a {href} class="link">{name}</a>
         </dt>
         <dd class="flex-[1_1_280px]">{about}</dd>

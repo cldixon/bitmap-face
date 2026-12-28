@@ -40,8 +40,8 @@
       <div class="flex items-center gap-4 md:gap-6">
         <span class="w-16 shrink-0 md:w-24" aria-hidden="true"><Bitmap frames={pictures(one.icon)} at={0} /></span>
         <div class="flex flex-col gap-1">
-          <h1 class="pixel-title">{one.name}</h1>
-          <p class="leading-7.5">{one.about}</p>
+          <h1 class="pixel-title md:page-title">{one.name}</h1>
+          <p class="leading-7.5 text-quiet">{one.about}</p>
         </div>
       </div>
     </header>
@@ -112,10 +112,10 @@
   </main>
 {:else}
   <main class="mx-auto flex max-w-wide flex-col gap-12 px-5 pt-6 pb-18 md:pt-10">
-    <div class="flex max-w-160 flex-col gap-4">
-      <h1 class="pixel-title">What the faces learn from</h1>
-      <p>
-        In the order it is used. The conversations are recordings of real people, so only a few seconds of their words and
+    <div class="flex max-w-160 flex-col gap-2">
+      <h1 class="page-title">Datasets</h1>
+      <p class="text-quiet">
+        What the faces learn from, in the order it is used. The conversations are recordings of real people, so only a few seconds of their words and
         drawings are shown, never video or sound.
       </p>
     </div>
