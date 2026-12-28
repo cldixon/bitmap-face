@@ -49,7 +49,7 @@
   </div>
   {#if access === "out"}
     <SignIn
-      what={chat ? "Chatting with Bit" : "Judging performances"}
+      what={chat ? "Chatting with Bit" : "Data annotation"}
       above={header}
       onsignedin={() => (access = "in")}
       onclose={() => (location.hash = "#intro")}
