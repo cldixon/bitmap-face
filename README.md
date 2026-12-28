@@ -427,6 +427,11 @@ in `app/src/lib/characters.ts`, but the model service takes any picture, so a ch
 well be described in words, or chosen by Qwen, once something draws it. A new character sits
 quietly for twelve seconds from its picture on, and a reply goes on from there.
 
+The browser's tab shows the same face as the page, moving when it does (`app/src/lib/icon.ts`). On
+the other pages, and until the chat wakes up, it plays quiet moments that Bit 2.1 drew earlier of the
+character picked (`app/src/lib/idle.ts`). `bitmap_face/idle.py` makes them and `bitmap_face/datasets.py`
+sends them; what is drawn stays out of this repository, like the weights.
+
 The model runs live for every message. Its GPU sleeps two minutes after the last
 one, so an idle app costs nothing on Modal and the first message after a break
 waits about half a minute. Typing the first letter starts the wake-up.

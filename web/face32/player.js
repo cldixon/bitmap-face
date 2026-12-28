@@ -370,7 +370,7 @@ export class FacePlayer {
  *
  * Returns a function that stops it.
  */
-export function mount(player, canvas, { scale = 8, on = "#000", off = "#fff", onframe = null } = {}) {
+export function mount(player, canvas, { scale = 8, on = "#000", off = "#fff", onframe = /** @type {((player: FacePlayer, now: number) => void) | null} */ (null) } = {}) {
   const ctx = canvas.getContext("2d");
   const small = document.createElement("canvas");
   small.width = small.height = SIZE;
