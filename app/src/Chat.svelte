@@ -396,7 +396,10 @@
               <ul aria-label="Things to say" class="starters mt-auto flex flex-col items-start gap-2">
                 {#each STARTERS as line}
                   <li>
-                    <Button variant="outline" size="small" class="shrink text-left whitespace-normal" onclick={() => start(line)}>{line}</Button>
+                    <Button variant="outline" size="small" class="shrink text-left whitespace-normal" onclick={() => start(line)}>
+                      <!-- On a phone, two rows of each, so that all three are in view. All of it is sent. -->
+                      <span class="max-lg:line-clamp-2">{line}</span>
+                    </Button>
                   </li>
                 {/each}
               </ul>

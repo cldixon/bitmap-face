@@ -430,7 +430,7 @@ checkpoints learned from recordings under CC BY-NC 4.0, so they are on the Modal
 and not here.
 
 An empty chat offers three lines to start with (`app/src/lib/starters.ts`), for joy, sadness and fear.
-They were picked by trying 23 on Qwen and reading the replies with Face 1's emotion labels.
+A phone shows the first two rows of each.
 
 Bit 2 acts as whoever is in the 32x32 picture that comes with a message. The page offers a few
 in `app/src/lib/characters.ts`, but the model service takes any picture, so a character could as
