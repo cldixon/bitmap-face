@@ -121,6 +121,10 @@ export async function undoAnswer(id: string): Promise<void> {
 /** Examples of a dataset; none before a script has sent them. */
 export const examples = async (id: string): Promise<Example[]> => (await send(`/api/datasets/${id}`)).json();
 
+/** The clips of the Intro page, 128 bytes a frame in base64, and when each word is said. None before a script has sent them. */
+export const intro = async (): Promise<{ clips: string[]; said: number[] } | undefined> =>
+  (await (await send("/api/datasets/intro")).json())[0];
+
 export async function* jsonLines<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
   const reader = body.getReader();
   const decoder = new TextDecoder();

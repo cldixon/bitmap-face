@@ -391,7 +391,11 @@ phone  --password-->  app/server (Bun, on Railway)  --Modal key-->  modal_serve.
        <--text and a face for each moment of it, streamed back through both--
 ```
 
-The page offers every version of the face, listed in `bitmap_face/express/versions.json`:
+It opens on an introduction, `Intro.svelte`. The faces there are clips that Bit 2.1 drew earlier, so
+they cost nothing to show. They are kept on the app's volume and not here, like the examples of the
+Datasets page, and are sent the same way under the name `intro`. Without them the faces keep still.
+
+The Chat page offers every version of the face, listed in `bitmap_face/express/versions.json`:
 
 | Version | What it is |
 | --- | --- |
@@ -455,7 +459,7 @@ version 7 can't check Svelte files under Bun yet
 
 ### Annotating
 
-The app's second page plays performances and records what a person thinks of them:
+The Annotate page plays performances and records what a person thinks of them:
 which of two is better, whether one works and what is off about it, or what a face
 seems to feel when its words are hidden. A fourth task compares two models on lines
 that are never trained on; its answers are a separate set all the way to the export.
@@ -473,7 +477,7 @@ python -m bitmap_face.annotations push lines.jsonl
 python -m bitmap_face.annotations pull answers.jsonl          # add --set test for the test set
 ```
 
-The third page, Compare, shows the same lines with the models named: pick one or more and
+The Compare page shows the same lines with the models named: pick one or more and
 step through the lines, with nothing recorded. It has only test lines, and a source's
 lines stay off it until every blind pair from that source is judged. A clip pushed with
 `"asked": false` is there to be compared and makes no question on the Annotate page.
