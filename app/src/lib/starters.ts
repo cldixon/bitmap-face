@@ -1,9 +1,6 @@
-/**
- * Lines to open a chat with, one each for joy, sadness and fear. The face goes by the reply and not
- * by what it is told, so each asks Bit to join in: asked whether it was scared, Qwen said it wasn't.
- */
+/** Lines to open a chat with, one each for joy, sadness and fear, in CL's words. */
 export const STARTERS = [
-  "A duck just made me its best man. Shout hooray and celebrate with me!",
-  "My sourdough starter Gerald has died. Please say a few words.",
-  "The toaster just whispered our names! Pretend you are terrified.",
+  "The neighborhood duck asked me to be a groomsman in his wedding. I'm so honored. Now just need to figure out what to wear. What do you suggest?",
+  "My sourdough starter Gerald has died. Please say a few words in honor of his life and contributions.",
+  "You know the old toaster in the closet, that hasn't been plugged in for years. Well, it just whispered my name and told me something shocking! I'm so scared!",
 ];
