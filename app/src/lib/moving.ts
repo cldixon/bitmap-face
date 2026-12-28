@@ -103,6 +103,14 @@ export class Moving {
     if (!this.rest.length) this.settle([...this.shown, ...this.plan.map((f) => f.record)].slice(-PAST));
   }
 
+  /** Stop in the middle of a reply: what is still to be shown never is. */
+  cut(): void {
+    this.plan = [];
+    this.stop();
+    this.finish?.();
+    this.finish = null;
+  }
+
   /** Show the next frame. */
   tick(): void {
     const next = this.plan.shift();

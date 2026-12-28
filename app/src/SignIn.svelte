@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from "@expressing-machines/design";
   import { signIn } from "./lib/api";
 
   let { onsignedin }: { onsignedin: () => void } = $props();
@@ -21,24 +22,17 @@
   }
 </script>
 
-<form onsubmit={submit}>
+<form onsubmit={submit} class="mx-auto mt-[18vh] flex max-w-110 flex-col gap-2 px-5 font-label text-label">
   <label for="password">Password</label>
-  <div>
-    <input id="password" type="password" autocomplete="current-password" bind:value={password} />
-    <button disabled={busy || !password}>Enter</button>
+  <div class="flex gap-2.5">
+    <input
+      id="password"
+      type="password"
+      autocomplete="current-password"
+      class="line min-w-0 flex-1 bg-paper px-3.5"
+      bind:value={password}
+    />
+    <Button type="submit" disabled={busy || !password}>Enter</Button>
   </div>
   <p role="alert">{error}</p>
 </form>
-
-<style>
-  form {
-    max-width: 24rem;
-    margin: 25vh auto 0;
-    padding: 0 1rem;
-  }
-  div {
-    display: flex;
-    gap: 0.5rem;
-    margin-top: 0.5rem;
-  }
-</style>

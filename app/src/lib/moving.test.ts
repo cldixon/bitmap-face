@@ -97,3 +97,18 @@ test("somebody new starts from one picture, holds it until there is more, and br
   expect(past.length % 151).toBe(0);
   expect(range(0, past.length / 151).every((i) => past.charCodeAt(i * 151 + 23) >= 9)).toBe(true);
 });
+
+test("a reply that is stopped shows and says nothing more, and is over", async () => {
+  const face = rested(1, 2);
+  let said = "";
+  face.onwords = (text) => (said += text);
+  face.ask();
+  face.add({ frames: frames(10, 11, 12), words: [["Oh", 0], [" no.", 2]] });
+  const spoken = face.spoken();
+  watch(face, 31);
+  face.cut();
+  await spoken;
+  watch(face, 60);
+  expect(said).toBe("Oh");
+  expect(new Set(watch(face, 60)).has(12)).toBe(false);
+});

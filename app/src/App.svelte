@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SiteHeader } from "@expressing-machines/design";
   import Annotate from "./Annotate.svelte";
   import Chat from "./Chat.svelte";
   import Compare from "./Compare.svelte";
@@ -7,10 +8,13 @@
   import SignIn from "./SignIn.svelte";
   import { type Message, signedIn } from "./lib/api";
 
+  const NAME = "Expressing Machines";
   let access = $state<"loading" | "out" | "in">("loading");
   let page = $state(location.hash);
   // Kept here, so that a look at the other page does not end the conversation.
   let messages = $state<Message[]>([]);
+  /** The header's height, which the pages that fill the screen leave for it. It is 0 while it is hidden. */
+  let header = $state(0);
 
   signedIn().then(
     (yes) => (access = yes ? "in" : "out"),
@@ -20,55 +24,35 @@
   const datasets = $derived(page === "#datasets" || page.startsWith("#datasets/"));
   /** Where the address leads without a page in it. */
   const intro = $derived(!["#chat", "#annotate", "#compare"].includes(page) && !datasets);
+  const pages = $derived([
+    { name: "Chat", href: "#chat", current: page === "#chat" },
+    { name: "Annotate", href: "#annotate", current: page === "#annotate" },
+    { name: "Compare", href: "#compare", current: page === "#compare" },
+    { name: "Datasets", href: "#datasets", current: datasets },
+  ]);
   const onsignedout = () => (access = "out");
 </script>
 
 <svelte:window onhashchange={() => (page = location.hash)} />
 
 {#if access === "in"}
-  <nav>
-    <a href="#intro" aria-current={intro ? "page" : undefined}>Intro</a>
-    <a href="#chat" aria-current={page === "#chat" ? "page" : undefined}>Chat</a>
-    <a href="#annotate" aria-current={page === "#annotate" ? "page" : undefined}>Annotate</a>
-    <a href="#compare" aria-current={page === "#compare" ? "page" : undefined}>Compare</a>
-    <a href="#datasets" aria-current={datasets ? "page" : undefined}>Datasets</a>
-  </nav>
+  <div bind:offsetHeight={header} class="pt-[env(safe-area-inset-top)]"><SiteHeader name={NAME} {pages} /></div>
   {#if intro}
-    <Intro />
-  {:else if page === "#annotate"}
-    <Annotate {onsignedout} />
-  {:else if page === "#compare"}
-    <Compare {onsignedout} />
-  {:else if datasets}
-    <Datasets id={page.split("/")[1]} {onsignedout} />
+    <Intro {pages} />
+  {:else if page === "#chat"}
+    <Chat bind:messages {onsignedout} above={header} />
   {:else}
-    <Chat bind:messages {onsignedout} />
+    <div class="before" style:--header="{header}px">
+      {#if page === "#annotate"}
+        <Annotate {onsignedout} />
+      {:else if page === "#compare"}
+        <Compare {onsignedout} />
+      {:else}
+        <Datasets id={page.split("/")[1]} {onsignedout} />
+      {/if}
+    </div>
   {/if}
 {:else if access === "out"}
+  <SiteHeader name={NAME} pages={[]} />
   <SignIn onsignedin={() => (access = "in")} />
 {/if}
-
-<style>
-  nav {
-    display: flex;
-    align-items: end;
-    justify-content: center;
-    /* Five links on one line of the narrowest phone. */
-    gap: clamp(0rem, 6vw - 1.1rem, 1.5rem);
-    height: var(--nav);
-    font-size: min(1rem, 3.6vw);
-  }
-  a {
-    padding: 0.5rem clamp(0.2rem, 1.5vw, 0.5rem);
-    color: inherit;
-    text-decoration: none;
-  }
-  :global(.typing) a {
-    display: none;
-  }
-  a[aria-current] {
-    text-decoration: underline;
-    text-decoration-thickness: 2px;
-    text-underline-offset: 0.3em;
-  }
-</style>

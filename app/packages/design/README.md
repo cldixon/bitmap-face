@@ -1,0 +1,31 @@
+# The design system
+
+What every page of the site is drawn with. A page takes its parts from here and never sets a colour, a font or a
+border of its own.
+
+| Where | What |
+| --- | --- |
+| `src/tokens.css` | Colours, type, spacing and lines. The Paper file has the same tokens under the same names, so change both |
+| `src/styles.css` | What a page imports: fonts, tokens, the few classes Tailwind lacks (`line`, `dots-t`, `pixel-title`, `pressable`) |
+| `src/shadcn.css` | shadcn-svelte's names for things, in terms of our tokens |
+| `src/components/ui/` | shadcn-svelte's components, redrawn. How they behave is theirs, how they look is ours |
+| `src/components/` | Parts that are only ours, such as the header |
+| `src/icons/` | Icons drawn on 8 by 8 pixels, under the names Lucide has for them |
+
+```svelte
+<script>
+  import { Button, Icon } from "@expressing-machines/design";
+</script>
+
+<Button variant="outline"><Icon name="play" />Play</Button>
+```
+
+**Adding a component.** Run `bun x shadcn-svelte@latest add dialog` in this folder, then make it look like the rest:
+square corners, two-pixel lines, our type, no shadows or fades. Take out the variants nobody uses, and export it from
+`src/index.ts`. If it brings `@lucide/svelte`, swap that for an icon of ours.
+
+**Adding an icon.** Draw it in `src/icons/pixels.ts`, a `#` for each black pixel. Show it at 16 or 24 pixels, so that
+its pixels are whole and about as thick as the lines.
+
+**Three fonts, each with one job.** `font-pixel` is for the name and the headings. `font-label` is for whatever is
+pressed, or said out loud. `font-read` is for reading. All are under the Open Font License and come with the site.

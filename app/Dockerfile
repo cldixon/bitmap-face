@@ -2,6 +2,7 @@
 FROM oven/bun:1.4.5-alpine AS build
 WORKDIR /repo/app
 COPY app/package.json app/bun.lock ./
+COPY app/packages/design/package.json ./packages/design/
 RUN bun install --frozen-lockfile
 COPY web/face32 /repo/web/face32
 COPY data/face32/decoder.json data/face32/decoder.bin /repo/data/face32/

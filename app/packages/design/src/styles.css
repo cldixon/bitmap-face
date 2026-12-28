@@ -1,0 +1,48 @@
+@import "@fontsource/pixelify-sans/latin-500.css";
+@import "@fontsource/geist-pixel/latin-400.css";
+@import "@fontsource/eb-garamond/latin-400.css";
+@import "@fontsource/eb-garamond/latin-400-italic.css";
+@import "tailwindcss" source(none);
+@import "./tokens.css";
+@import "./shadcn.css";
+@source "./";
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font: 22px/34px var(--font-read);
+  }
+  button:enabled {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-link);
+    outline-offset: 2px;
+  }
+  canvas {
+    image-rendering: pixelated;
+  }
+}
+
+/* The heading font's joined letters fall apart at this size. */
+@utility pixel-title {
+  font: 500 var(--text-title) / var(--text-title--line-height) var(--font-pixel);
+  font-variant-ligatures: none;
+}
+/* Whatever can be pressed turns blue under a pointer, as links once did. */
+@utility pressable {
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      background: var(--color-link);
+      color: var(--color-paper);
+    }
+  }
+  &:active:not(:disabled) {
+    background: var(--color-link);
+    color: var(--color-paper);
+  }
+}

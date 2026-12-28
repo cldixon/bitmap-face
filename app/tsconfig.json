@@ -13,7 +13,8 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
-    "noUncheckedIndexedAccess": true
+    "noUncheckedIndexedAccess": true,
+    "paths": { "$design": ["./packages/design/src"], "$design/*": ["./packages/design/src/*"] }
   },
-  "include": ["src", "server", "vite.config.ts"]
+  "include": ["src", "packages", "server", "vite.config.ts"]
 }

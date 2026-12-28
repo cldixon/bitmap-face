@@ -391,9 +391,12 @@ phone  --password-->  app/server (Bun, on Railway)  --Modal key-->  modal_serve.
        <--text and a face for each moment of it, streamed back through both--
 ```
 
+What it looks like is in one place, the package `app/packages/design`: its tokens, components and icons, and how to
+add to them, are in the README there. Annotate, Compare and Datasets do not use it yet (see `app/src/app.css`).
+
 It opens on an introduction, `Intro.svelte`. The faces there are clips that Bit 2.1 drew earlier, so
 they cost nothing to show. They are kept on the app's volume and not here, like the examples of the
-Datasets page, and are sent the same way under the name `intro`. Without them the faces keep still.
+Datasets page, and are sent the same way under the name `intro-bit`. Without them the faces keep still.
 
 The Chat page offers every version of the face, listed in `bitmap_face/express/versions.json`:
 
