@@ -4,7 +4,7 @@ A reply acted out while it is being written, by the faces that move.
     reply text --words--> Qwen again --states--> Reader --mood--> MotionModel --codes--> pictures
                                         \\--> DirectFace --> pictures
 
-The Faces go the first way and the Dots the second, with no mood or code in between.
+The Faces go the first way and the Bits the second, with no mood or code in between.
 `motion/` and `direct/` say what the models are; this file runs them on text that is still
 arriving.
 The reply is laid out in time as if it were spoken (`words.spoken_at`), and a frame is
@@ -20,8 +20,8 @@ words go through Qwen a second time, written like that, beside the pass that wri
 **Nothing is kept here.** A model continues from the last eight seconds of the face. The
 page has those: every frame it is sent is RECORD bytes, and it sends its latest frames back
 with the next message. So one version can carry on from where another left the face. The
-codes of a Dot's frames are the nearest ones to its pictures, for a Face to go on from; a
-Dot goes on from the pictures. A page from before the Dots sends only the first STATE
+codes of a Bit's frames are the nearest ones to its pictures, for a Face to go on from; a
+Bit goes on from the pictures. A page from before the Bits sends only the first STATE
 bytes of each, and the pictures are then drawn again from the codes.
 
 **Characters.** A version with `portrait` in `versions.json` acts as whoever is in the 32x32
@@ -66,7 +66,7 @@ MOOD_STEPS = 36  # a mood is within 3.5 of 0, and travels as one signed byte a n
 PAUSE = 1.0  # seconds between the user's last word and the reply's first
 SITTING = 12.0  # seconds a new character is drawn for before anybody speaks
 REST = 20.0  # seconds the face goes on for after it has spoken
-LATER = 3.0  # seconds beyond `soon` that a Dot's third view of the words looks
+LATER = 3.0  # seconds beyond `soon` that a Bit's third view of the words looks
 HANDOVER = 8  # frames over which the old mood gives way to the new
 BLOCK = 5  # frames drawn at a time
 WORTH = 10  # settled frames that make it worth reading on; a read costs the same for any few words

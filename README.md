@@ -400,22 +400,25 @@ The page offers every version of the face, listed in `bitmap_face/express/versio
 | Face 3 · Performers | The same, with moods learned from acted scenes too |
 | Face 3.1 · Steadier | Face 3 with a motion model trained not to flicker |
 | Face 3.2 · Looks ahead | Face 3.1, reading 4.5 seconds ahead in its reply instead of 1.5 |
-| Dot 1.1 · Draws itself | A new line. One network reads Qwen's states and its own last eight seconds, and draws all 1,024 pixels of each picture, with no mood or face code in between. Learned from the same recordings, as drawn by `wide/` |
-| Dot 2 · Takes on a character | Dot 1.1 with a picture of who to be, more recordings, and the timing of the words. Each recording was drawn twice for it: as an ordinary face, and as one of 247 characters |
-| Dot 2.1 · Fewer glitches | Dot 2, trained a little more on its own takes with the stray pixels and flutter taken out, then averaged with Dot 2 to keep the acting. Fewer broken pictures, a slightly smaller range of head movement |
+| Bit 1.1 · Draws itself | A new line. One network reads Qwen's states and its own last eight seconds, and draws all 1,024 pixels of each picture, with no mood or face code in between. Learned from the same recordings, as drawn by `wide/` |
+| Bit 2 · Takes on a character | Bit 1.1 with a picture of who to be, more recordings, and the timing of the words. Each recording was drawn twice for it: as an ordinary face, and as one of 247 characters |
+| Bit 2.1 · Fewer glitches | Bit 2, trained a little more on its own takes with the stray pixels and flutter taken out, then averaged with Bit 2 to keep the acting. Fewer broken pictures, a slightly smaller range of head movement |
 
-Dot 1 is the same model before it was taught to draw in 8 passes instead of 64. That is too
+The Bits were called Dots until 28 December 2026. Their ids, weight files and saved answers still
+say `dot-`, because clips and answers already stored go by those ids.
+
+Bit 1 is the same model before it was taught to draw in 8 passes instead of 64. That is too
 slow for the live chat, so it is only on the Compare page.
 
-Faces 2 and up and the Dots move by themselves: they blink, glance and turn their heads while they
+Faces 2 and up and the Bits move by themselves: they blink, glance and turn their heads while they
 speak and after. `perform.py` lays the reply out in time as speech and draws 15 pictures
 a second as it is written, about two seconds behind Qwen at the start. Their models are
 in `bitmap_face/motion/` (what moves), `bitmap_face/wide/` (what draws the Faces) and
-`bitmap_face/direct/` (the Dots, trained on the branches `direct-head` and `dot-2`). The
+`bitmap_face/direct/` (the Bits, trained on the branches `direct-head` and `dot-2`). The
 checkpoints learned from recordings under CC BY-NC 4.0, so they are on the Modal volume
 and not here.
 
-Dot 2 acts as whoever is in the 32x32 picture that comes with a message. The page offers a few
+Bit 2 acts as whoever is in the 32x32 picture that comes with a message. The page offers a few
 in `app/src/lib/characters.ts`, but the model service takes any picture, so a character could as
 well be described in words, or chosen by Qwen, once something draws it. A new character sits
 quietly for twelve seconds from its picture on, and a reply goes on from there.

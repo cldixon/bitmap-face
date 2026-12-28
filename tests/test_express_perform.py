@@ -152,7 +152,7 @@ def test_moods_are_settled_before_the_reply_is_whole(performer, name) -> None:
     assert talk[moods.end - 3] and not talk[moods.end :].any()
 
 
-def test_what_a_dot_hears_is_settled_before_the_reply_is_whole() -> None:
+def test_what_a_bit_hears_is_settled_before_the_reply_is_whole() -> None:
     theirs, mine = HI[0]["content"].split(), SAY.split()
     s = script(mine, theirs, lambda t: (range(len(t)), [(i, i + 1) for i in range(len(t))]), 25)
     n = len(s["now"])
@@ -173,7 +173,7 @@ def test_what_a_dot_hears_is_settled_before_the_reply_is_whole() -> None:
     assert 5 * FPS < seen < n
 
 
-def test_a_dot_goes_on_from_the_pictures_and_a_face_from_a_dot(performer, host) -> None:  # noqa: F811
+def test_a_bit_goes_on_from_the_pictures_and_a_face_from_a_bit(performer, host) -> None:  # noqa: F811
     painter = performer.versions["dot-1.1"]["painter"]
     began = []
     roll = painter.roll
@@ -399,7 +399,7 @@ def test_the_service_speaks_every_version(performer, host, monkeypatch) -> None:
         assert client.post("/sit", json=bad).status_code == 400
 
 
-def test_a_dots_pictures_get_their_codes_wherever_the_tokenizer_is() -> None:
+def test_a_bits_pictures_get_their_codes_wherever_the_tokenizer_is() -> None:
     # Nothing is computed on "meta", but a constant left on the CPU fails there as on a GPU.
     away = FaceTokenizer().to("meta")
     assert away.tokenize(torch.zeros(3, 32, 32, device="meta")).shape == (3, CODES)
