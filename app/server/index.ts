@@ -13,7 +13,8 @@
  * It also keeps the lines and answers of the annotation pages, in annotations.db:
  *   DATA_DIR         where; default the Railway volume. Without either, those pages are off
  *   ANNOTATIONS_KEY  lets a script add lines and fetch answers (bitmap_face/annotations.py)
- * The same folder and key serve the examples of the Datasets page (bitmap_face/datasets.py).
+ * The same folder and key serve the examples of the Datasets page (bitmap_face/datasets.py), and,
+ * sent the same way as idle-<character>, the quiet moments of the face in the tab (src/lib/idle.ts).
  */
 import { join, normalize } from "node:path";
 import { MODES, type Answer, type Mode } from "../src/lib/tasks.ts";
@@ -163,6 +164,19 @@ export function handler(config: Config) {
     return new Response(found, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
   }
 
+  /** A character's quiet moments. Without the password, since the sign-in page has a tab too. */
+  async function idle(id: string): Promise<Response> {
+    const found = await config.examples?.get(`idle-${id}`);
+    if (!found) return json({ error: "not found" }, 404);
+    return new Response(Bun.gzipSync(found), {
+      headers: {
+        "content-type": "application/json",
+        "content-encoding": "gzip",
+        "cache-control": "public, max-age=3600",
+      },
+    });
+  }
+
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const { pathname } = url;
@@ -175,6 +189,7 @@ export function handler(config: Config) {
     if (request.method === "GET" && pathname === "/api/session") {
       return check(request, config.password) ? json({ ok: true }) : json({ error: "sign in" }, 401);
     }
+    if (request.method === "GET" && pathname.startsWith("/api/idle/")) return idle(pathname.slice("/api/idle/".length));
     const importing = pathname === "/api/annotate/lines" && (script(request) || check(request, config.password));
     if (pathname.startsWith("/api/datasets/")) {
       const may = request.method === "PUT" ? script(request) : check(request, config.password);
