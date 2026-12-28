@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { restIcon, showIcon } from "./lib/icon";
+  import { followLive } from "./lib/icon";
   import { FPS, type Moving } from "./lib/moving";
 
   /** Plays `moving`, or shows the picture `still` (128 bytes) instead while there is one. */
@@ -20,7 +20,8 @@
       }
       const picture = still ?? moving.picture;
       if (picture && picture !== drawn) paint((drawn = picture));
-      if (picture) showIcon(picture, still ?? moving);
+      // One that is only a picture leaves the tab to lib/idle.ts.
+      followLive(still ? null : picture, moving);
     }
     let frame = requestAnimationFrame(function play(now) {
       advance(now);
@@ -47,7 +48,7 @@
       dark.removeEventListener("change", recolour);
       cancelAnimationFrame(frame);
       clearInterval(hidden);
-      restIcon();
+      followLive(null);
     };
   });
 </script>

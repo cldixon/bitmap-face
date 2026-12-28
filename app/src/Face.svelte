@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { FacePlayer } from "../../web/face32/player.js";
   import { mount } from "../../web/face32/player.js";
-  import { pack, restIcon, showIcon } from "./lib/icon";
+  import { followLive, pack } from "./lib/icon";
 
   let { player }: { player: FacePlayer } = $props();
   let canvas: HTMLCanvasElement;
@@ -16,7 +16,7 @@
       off: colour("--paper"),
       onframe: () => {
         if (!picture || player.changed) picture = pack(player.bits);
-        showIcon(picture, player);
+        followLive(picture, player);
       },
     });
     const dark = matchMedia("(prefers-color-scheme: dark)");
@@ -25,7 +25,7 @@
     return () => {
       dark.removeEventListener("change", recolour);
       view.stop();
-      restIcon();
+      followLive(null);
     };
   });
 </script>

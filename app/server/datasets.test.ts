@@ -20,7 +20,7 @@ async function app() {
     handle(new Request(`http://app/api/datasets/${id}`, { headers }));
   const put = (id: string, body: string, headers: Record<string, string> = key) =>
     handle(new Request(`http://app/api/datasets/${id}`, { method: "PUT", body, headers }));
-  return { folder, get, put };
+  return { folder, get, put, handle };
 }
 
 test("a script sends examples, and the page reads the newest", async () => {
@@ -47,4 +47,15 @@ test("only lists under plain names are kept", async () => {
     expect((await put(id, "[]")).status).toBe(400);
     expect((await get(id)).status).toBe(404);
   }
+});
+
+test("the tab's quiet moments need no password, and give away nothing else", async () => {
+  const { put, handle } = await app();
+  await put("idle-frog", '[{"pictures":[],"takes":[]}]');
+  await put("cast", '[{"title":"a"}]');
+  const idle = async (id: string) => handle(new Request(`http://app/api/idle/${id}`));
+  const response = await idle("frog");
+  expect(JSON.parse(new TextDecoder().decode(Bun.gunzipSync(await response.arrayBuffer())))).toEqual([{ pictures: [], takes: [] }]);
+  expect((await idle("..%2fcast")).status).toBe(404);
+  expect(Bun.gunzipSync(await (await idle("cast")).arrayBuffer()).length).toBe(2);
 });

@@ -47,21 +47,18 @@ export function pack(pixels: ArrayLike<number>): Uint8Array {
   return picture;
 }
 
-const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
 let context: CanvasRenderingContext2D | undefined;
 let shown = "";
 let mood: unknown;
 let last = -Infinity;
 let from: Uint8Array | undefined;
 let clear: Uint8Array | undefined;
+let live = false;
 
-/**
- * Call it as often as the page draws: it keeps its own pace. `scene` is anything that stays the same
- * while the face only moves. With reduced motion, only the first picture of a scene is shown.
- */
+/** Call it as often as the page draws: it keeps its own pace. `scene` is anything that stays the same while the face only moves. */
 export function showIcon(picture: Uint8Array, scene: unknown): void {
   const now = performance.now();
-  if (scene === mood && (picture === from || reduced?.matches || now - last < APART_MS)) return;
+  if (scene === mood && (picture === from || now - last < APART_MS)) return;
   if (scene !== mood) clear = undefined;
   mood = scene;
   from = picture;
@@ -81,9 +78,10 @@ export function showIcon(picture: Uint8Array, scene: unknown): void {
   document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = url;
 }
 
-/** No face on the page now. The next one shown counts as a new scene. */
-export function restIcon(): void {
-  mood = from = undefined;
-  shown = "";
-  document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = "/icon.png";
+/** The page's own face, which the tab follows while there is one; null when it stops. See idle.ts for the rest of the time. */
+export function followLive(picture: Uint8Array | null, scene?: unknown): void {
+  live = !!picture && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (live) showIcon(picture!, scene);
 }
+
+export const showsLive = () => live;
