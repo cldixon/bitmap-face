@@ -189,6 +189,8 @@ def load_states(folder: str = ""):
 )
 def fit(name: str, model: dict, options: dict, folder: str = "", after: str = "") -> dict:
 
+    from dataclasses import replace
+
     from bitmap_face.direct.model import DirectConfig, DirectFace
     from bitmap_face.direct.train import TrainConfig, train
 
@@ -199,7 +201,7 @@ def fit(name: str, model: dict, options: dict, folder: str = "", after: str = ""
     states = load_states(folder)
     print("ready after", round(time.time() - began), "s", tuple(states.shape), flush=True)
     log = train(
-        data, states, before.cfg if after else DirectConfig(**model), TrainConfig(**options),
+        data, states, replace(before.cfg, **model) if after else DirectConfig(**model), TrainConfig(**options),
         Path(MOUNT) / "runs" / f"direct-{name}", on_save=volume.commit, after=before,
     )  # fmt: skip
     volume.commit()
@@ -347,7 +349,8 @@ def compare_words(name: str, windows: int = 6144, folder: str = "") -> dict:
             s = held.draw(batch, np.random.default_rng(b))
             faces, words = s.faces, s.words * (hear != "none")
             with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
-                moment = model.read(faces[:, :c], words, s.who, s.talk, s.clocks, s.portrait)[:, -1]
+                told = (words, s.who, s.talk, s.clocks, s.portrait, s.sounds)
+                moment = model.read(faces[:, :c], *told)[:, -1]
                 errors = []
                 for h in HORIZONS:
                     noise.manual_seed(100 * b + h)

@@ -91,7 +91,9 @@ def moments(model, past, scene, at):
     """The trunk's view of the moments `at`, with the words and without, and the last faces."""
     row, words = torch.arange(len(past), device=past.device), scene.words
     told, untold = (
-        model.read(past, w, scene.who, scene.talk, scene.clocks, scene.portrait)[row, at].float()
+        model.read(past, w, scene.who, scene.talk, scene.clocks, scene.portrait, scene.sounds)[
+            row, at
+        ].float()
         for w in (words, torch.zeros_like(words))
     )
     return told, untold, past[row, at]
@@ -100,7 +102,7 @@ def moments(model, past, scene, at):
 def unknown(model, past, scene, at):
     """The trunk's view of the moments `at` without the portrait."""
     row = torch.arange(len(past), device=past.device)
-    seen = model.read(past, scene.words, scene.who, scene.talk, scene.clocks, None)
+    seen = model.read(past, scene.words, scene.who, scene.talk, scene.clocks, None, scene.sounds)
     return seen[row, at].float()
 
 
@@ -156,7 +158,7 @@ def quicken(
     missing, extra = model.load_state_dict(slow.state_dict(), strict=False)
     if extra or any(not k.startswith("lean.") for k in missing):
         raise ValueError(f"weights do not line up: {missing} {extra}")
-    for name in ("see", "hear", "talk", "who", "when", "clock", "know", "trunk", "settle"):
+    for name in ("see", "hear", "talk", "who", "when", "clock", "say", "know", "trunk", "settle"):
         if hasattr(model, name):
             getattr(model, name).requires_grad_(False)
     learns = [p for p in model.parameters() if p.requires_grad]
@@ -197,7 +199,8 @@ def quicken(
             at = torch.randint(c // 2, c, (b,), device=dev)
             if cfg.links:
                 with amp, torch.no_grad():
-                    seen = slow.read(past, s.words, s.who, s.talk, s.clocks, s.portrait)
+                    told = (s.words, s.who, s.talk, s.clocks, s.portrait, s.sounds)
+                    seen = slow.read(past, *told)
                     past = redrawn(walk, past, seen, s.portrait, at[:, None], cfg.links)
             guide = 1 + (cfg.guide - 1) * torch.rand(b, device=dev)
             guide = torch.where(torch.rand(b, device=dev) < cfg.plain, 1.0, guide)

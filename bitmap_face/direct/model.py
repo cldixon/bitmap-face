@@ -42,6 +42,7 @@ PATCH, SIDE = 4, 8
 QUIET, TALKING, UNTOLD = 0, 1, 2
 WORDS = 3  # now, soon, later
 CLOCKS = 4  # frames since this word began, until their next, until and since their turn changes
+SOUNDS = 8  # what the mouth does for a sound, seven kinds, and being inside a word: sounds.py
 LONGEST = 23  # frames that a clock counts to; the value after it stands for not told
 
 
@@ -60,6 +61,7 @@ class DirectConfig:
     portrait: bool = False  # shown a picture of the character
     clocks: bool = False  # told the timing of words and turns
     turning: bool = False  # positions in time by rotation, not learned one by one
+    sounds: int = 0  # frames from the next on whose sounds it reads; 0 for a face told none
     strides: int = 0  # passes that a quick painter was taught to draw in; 0 for one that was not
 
 
@@ -147,6 +149,8 @@ class DirectFace(nn.Module):
             self.when = nn.Embedding(cfg.context, w)
         if cfg.clocks:
             self.clock = nn.Embedding(CLOCKS * (LONGEST + 2), w)
+        if cfg.sounds:  # starts at nothing, so a trained face can be given it
+            self.say = nn.Linear(cfg.sounds * SOUNDS, w, bias=False)
         if cfg.portrait:
             self.know = nn.Sequential(nn.Linear(1024, w), nn.GELU(), nn.Linear(w, w))
             self.model_patch = nn.Linear(PATCH**2, p)
@@ -171,17 +175,21 @@ class DirectFace(nn.Module):
                 nn.init.normal_(m.weight, std=0.02)
         for m in [
             *(b.turn for b in self.painter), self.last_turn, self.ink,
-            *([self.lean[2]] if cfg.strides else []),
+            *([self.lean[2]] if cfg.strides else []), *([self.say] if cfg.sounds else []),
         ]:  # fmt: skip
             nn.init.zeros_(m.weight)
-            nn.init.zeros_(m.bias)
+            if m.bias is not None:
+                nn.init.zeros_(m.bias)
 
-    def read(self, past, words, who, talk, clocks=None, portrait=None) -> torch.Tensor:
+    def read(
+        self, past, words, who, talk, clocks=None, portrait=None, sounds=None
+    ) -> torch.Tensor:  # fmt: skip
         """
         `past` (b, t, 32, 32) faces in -1 (white) .. 1 (black). For the frame after each:
         `words` (b, t, 3, states), all zero where there is no word or none is told, and
         `who` and `talk` (b, t), and `clocks` (b, t, 4), None if not told. `portrait` is
-        (b, 32, 32), all zero for none. -> (b, t, width)
+        (b, 32, 32), all zero for none. `sounds` (b, t, cfg.sounds, SOUNDS), 0 to 1, are those of
+        that frame and the next few; None if not told. -> (b, t, width)
         """
         x = self.see(past.flatten(2)) + self.talk(talk) + self.who(who)
         for i, one in enumerate(self.hear):
@@ -194,6 +202,8 @@ class DirectFace(nn.Module):
                 clocks = torch.full((*talk.shape, CLOCKS), LONGEST + 1, device=x.device)
             row = torch.arange(CLOCKS, device=x.device) * (LONGEST + 2)
             x = x + self.clock(clocks + row).sum(2)
+        if self.cfg.sounds and sounds is not None:
+            x = x + self.say(sounds.flatten(2))
         if self.cfg.portrait:
             if portrait is None:
                 portrait = torch.zeros_like(past[:, 0])
@@ -267,11 +277,11 @@ class DirectFace(nn.Module):
     @torch.no_grad()
     def roll(
         self, start, words, who, talk, guide=1.0, passes=8, bend=1.0, generator=None,
-        clocks=None, portrait=None, hold=1.0,
+        clocks=None, portrait=None, hold=1.0, sounds=None,
     ):  # fmt: skip
         """
         Continue `start` (b, s, 32, 32) by n faces. `words` (b, s + n, 3, states), `who`
-        and `talk` (b, s + n), and `clocks`, are per displayed frame. -> (b, n, 32, 32) of -1 and 1.
+        and `talk` (b, s + n), `clocks` and `sounds`, are per displayed frame. -> (b, n, 32, 32) of -1 and 1.
         """
         self.eval()
         seq, s, c = start, start.shape[1], self.cfg.context
@@ -279,20 +289,23 @@ class DirectFace(nn.Module):
             a, b = max(0, s + i - c), s + i
             seen = seq[:, a:b]
             said, whose, speaks = (x[:, a + 1 : b + 1] for x in (words, who, talk))
-            ticks = None if clocks is None else clocks[:, a + 1 : b + 1]
+            ticks, mouth = (None if x is None else x[:, a + 1 : b + 1] for x in (clocks, sounds))
             if guide == 1:
-                moment, plain = self.read(seen, said, whose, speaks, ticks, portrait)[:, -1], None
+                moment = self.read(seen, said, whose, speaks, ticks, portrait, mouth)[:, -1]
+                plain = None
             else:  # with the words and without, side by side
                 seen, whose, speaks = (torch.cat([x, x]) for x in (seen, whose, speaks))
                 said = torch.cat([said, torch.zeros_like(said)])
-                ticks, shown = (None if x is None else torch.cat([x, x]) for x in (ticks, portrait))
-                both = self.read(seen, said, whose, speaks, ticks, shown)[:, -1]
+                ticks, shown, mouth = (
+                    None if x is None else torch.cat([x, x]) for x in (ticks, portrait, mouth)
+                )
+                both = self.read(seen, said, whose, speaks, ticks, shown, mouth)[:, -1]
                 moment, plain = both.chunk(2)
             stranger = None
             if hold != 1:
                 now = (x[:, a + 1 : b + 1] for x in (words, who, talk))
-                tick = None if clocks is None else clocks[:, a + 1 : b + 1]
-                stranger = self.read(seq[:, a:b], *now, tick, None)[:, -1]
+                tick, mouth = (None if x is None else x[:, a + 1 : b + 1] for x in (clocks, sounds))
+                stranger = self.read(seq[:, a:b], *now, tick, None, mouth)[:, -1]
             new = self.draw(
                 seq[:, -1], moment, plain, guide, passes, bend, generator, portrait, stranger, hold
             )

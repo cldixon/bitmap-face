@@ -67,6 +67,7 @@ class Scene:
     talk: torch.Tensor
     clocks: torch.Tensor
     portrait: torch.Tensor
+    sounds: torch.Tensor | None = None  # (n, context, cfg.sounds, SOUNDS) if the face reads them
 
 
 def unpack(bits: torch.Tensor) -> torch.Tensor:
@@ -99,6 +100,8 @@ class Windows:
             data["now"], data["who"], data["talk"], data["start"], data["length"]
         )  # fmt: skip
         self.track["clocks"] = torch.as_tensor(ticks, device=dev)
+        if cfg.sounds:
+            self.track["sounds"] = torch.as_tensor(data["sounds"], device=dev)
         self.portraits = None
         if "portraits" in data:
             self.portraits = torch.as_tensor(data["portraits"], device=dev)
@@ -130,9 +133,14 @@ class Windows:
             ]
             loose = torch.as_tensor(rng.random(n) < candid, device=dev)[:, None]
             shown = torch.where(loose, shown, posed)
+        mouth = None
+        if self.cfg.sounds:
+            soon = near[..., None] + torch.arange(self.cfg.sounds, device=dev)
+            mouth = self.track["sounds"][soon].float() / 255
         return Scene(
             unpack(faces), self.states[rows].float(), self.track["who"][near].long(),
             self.track["talk"][near].long(), self.track["clocks"][near].long(), unpack(shown),
+            mouth,
         )  # fmt: skip
 
 
@@ -199,7 +207,8 @@ def validate(model, windows: Windows, batches: int, batch: int) -> dict[str, flo
         s = windows.draw(batch, rng)
         last = s.faces[:, c - 1]
         for name, w in (("told", s.words), ("untold", torch.zeros_like(s.words))):
-            moment = model.read(s.faces[:, :c], w, s.who, s.talk, s.clocks, s.portrait)[:, -1]
+            told = (w, s.who, s.talk, s.clocks, s.portrait, s.sounds)
+            moment = model.read(s.faces[:, :c], *told)[:, -1]
             for h in (h for h in HORIZONS if h <= model.cfg.ahead):
                 ahead = torch.full((batch,), h, device=dev)
                 noise.manual_seed(1000 * b + h)
@@ -217,7 +226,7 @@ def train(
     data: dict, states: torch.Tensor, mcfg: DirectConfig, cfg: TrainConfig, out: Path,
     on_save=lambda: None, after: DirectFace | None = None,
 ) -> list[dict]:  # fmt: skip
-    """`after` is a trained face to carry on from."""
+    """`after` is a trained face to carry on from. It may lack the reading of sounds."""
     began = time.time()
     torch.manual_seed(cfg.seed)
     torch.set_float32_matmul_precision("high")
@@ -232,7 +241,9 @@ def train(
     model = DirectFace(mcfg).to(dev)
     model.loud.fill_(states[1::101].float().square().mean().sqrt())
     if after is not None:
-        model.load_state_dict(after.state_dict())
+        missing, extra = model.load_state_dict(after.state_dict(), strict=False)
+        if extra or any(not k.startswith("say.") for k in missing):
+            raise ValueError(f"weights do not line up: {missing} {extra}")
     slow = copy.deepcopy(model).requires_grad_(False)
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.2f} M weights", flush=True)
     gpu = dev.type == "cuda"
@@ -269,6 +280,7 @@ def train(
             talk = torch.where(hide, UNTOLD, talk)
             ticks = torch.where(hide[..., None], LONGEST + 1, s.clocks)
             portrait = s.portrait * (torch.rand(b, 1, 1, device=dev) >= cfg.unseen)
+            mouth = None if s.sounds is None else s.sounds * ~hide[..., None, None]
             rate = (torch.rand(b, 1, 1, 1, device=dev) * 2 - 1).clamp(min=0) * cfg.specks
             past = torch.where(torch.rand_like(faces[:, :c]) < rate, -faces[:, :c], faces[:, :c])
             past = smudged(past, cfg.smudges)
@@ -280,10 +292,11 @@ def train(
                 ends = torch.randint(cfg.links, c, (b, cfg.chains), device=dev)
                 at = torch.cat([ends, at[:, cfg.chains :]], 1)
                 with amp, torch.no_grad():
-                    seen = read(past, words, s.who, talk, ticks, portrait)
+                    seen = read(past, words, s.who, talk, ticks, portrait, mouth)
                     past = redrawn(paint, past, seen, portrait, ends, cfg.links)
             with amp:
-                moment = read(past, words, s.who, talk, ticks, portrait)[row, at].flatten(0, 1)
+                moment = read(past, words, s.who, talk, ticks, portrait, mouth)[row, at]
+                moment = moment.flatten(0, 1)
                 face = faces[row, at + ahead].flatten(0, 1)
                 last = past[row, at].flatten(0, 1)
                 shown = portrait.repeat_interleave(cfg.faces, 0)
