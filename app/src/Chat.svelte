@@ -319,7 +319,7 @@
 
 {#snippet spoken(by: string, text: string, face?: Uint8Array)}
   <Row>
-    <MessageAvatar class="dark:invert">{#if face}<Bitmap frames={face} at={0} />{/if}</MessageAvatar>
+    <MessageAvatar>{#if face}<Bitmap frames={face} at={0} />{/if}</MessageAvatar>
     <MessageContent>
       <!-- Every Bit goes by Bit. Which one it was is in the tooltip. -->
       <MessageHeader title={by}>{by.replace(/^Bit .*/, "Bit")}</MessageHeader>

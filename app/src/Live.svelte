@@ -9,7 +9,6 @@
   $effect(() => {
     const context = canvas.getContext("2d")!;
     const image = context.createImageData(32, 32);
-    const dark = matchMedia("(prefers-color-scheme: dark)");
     let drawn: Uint8Array | null = null;
     let last = performance.now();
     function advance(now: number) {
@@ -32,20 +31,15 @@
     // one look a second.
     const hidden = setInterval(() => document.hidden && advance(performance.now()), 1000);
 
-    /** Ink and paper, as the rest of the page has them. */
     function paint(picture: Uint8Array) {
-      const [ink, paper] = dark.matches ? [255, 0] : [0, 255];
       for (let p = 0; p < 1024; p++) {
         const on = (picture[p >> 3]! >> (7 - (p & 7))) & 1;
-        image.data.fill(on ? ink! : paper!, p * 4, p * 4 + 3);
+        image.data.fill(on ? 0 : 255, p * 4, p * 4 + 3);
         image.data[p * 4 + 3] = 255;
       }
       context.putImageData(image, 0, 0);
     }
-    const recolour = () => drawn && paint(drawn);
-    dark.addEventListener("change", recolour);
     return () => {
-      dark.removeEventListener("change", recolour);
       cancelAnimationFrame(frame);
       clearInterval(hidden);
       followLive(null);

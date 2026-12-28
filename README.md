@@ -392,7 +392,7 @@ phone  --password-->  app/server (Bun, on Railway)  --Modal key-->  modal_serve.
 ```
 
 What it looks like is in one place, the package `app/packages/design`: its tokens, components and icons, and how to
-add to them, are in the README there. Annotate, Compare and Datasets do not use it yet (see `app/src/app.css`).
+add to them, are in the README there. Annotate and Datasets do not use it yet (see `app/src/app.css`).
 
 It opens on an introduction, `Intro.svelte`. The faces there are clips that Bit 2.1 drew earlier, so
 they cost nothing to show. They are kept on the app's volume and not here, like the examples of the
@@ -415,7 +415,7 @@ The Bits were called Dots until 28 December 2026. Their ids, weight files and sa
 say `dot-`, because clips and answers already stored go by those ids.
 
 Bit 1 is the same model before it was taught to draw in 8 passes instead of 64. That is too
-slow for the live chat, so it is only on the Compare page.
+slow for the live chat, so the page doesn't offer it.
 
 Faces 2 and up and the Bits move by themselves: they blink, glance and turn their heads while they
 speak and after. `perform.py` lays the reply out in time as speech and draws 15 pictures
@@ -480,10 +480,8 @@ python -m bitmap_face.annotations push lines.jsonl
 python -m bitmap_face.annotations pull answers.jsonl          # add --set test for the test set
 ```
 
-The Compare page shows the same lines with the models named: pick one or more and
-step through the lines, with nothing recorded. It has only test lines, and a source's
-lines stay off it until every blind pair from that source is judged. A clip pushed with
-`"asked": false` is there to be compared and makes no question on the Annotate page.
+A clip pushed with `"asked": false` is only kept, and makes no question. A Compare page used to
+show such clips beside the others with the models named. It went on 28 December 2026.
 
 To ask something new, add a mode to `app/src/lib/tasks.ts` and its buttons to
 `Annotate.svelte`.

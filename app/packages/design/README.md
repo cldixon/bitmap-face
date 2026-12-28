@@ -27,5 +27,9 @@ square corners, two-pixel lines, our type, no shadows or fades. Take out the var
 **Adding an icon.** Draw it in `src/icons/pixels.ts`, a `#` for each black pixel. Show it at 16 or 24 pixels, so that
 its pixels are whole and about as thick as the lines.
 
+**There is no dark mode for now.** Every colour comes from the five tokens, so one could come back by giving them other
+values, for the whole site or under one page. The faces are drawn by hand in black on white (`Live.svelte`,
+`Bitmap.svelte` and `Face.svelte` in the app), so they would need the other colours too.
+
 **Three fonts, each with one job.** `font-pixel` is for the name and the headings. `font-label` is for whatever is
 pressed, or said out loud. `font-read` is for reading. All are under the Open Font License and come with the site.

@@ -60,13 +60,3 @@
 @utility dots-l {
   border-left: 2px dotted var(--color-ink);
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-ink: #ffffff;
-    --color-paper: #000000;
-    --color-quiet: #a0a0a0;
-    --color-said: #333333;
-    --color-link: #02abea;
-  }
-}

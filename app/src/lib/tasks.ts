@@ -27,13 +27,6 @@ export const TAGS = ["wrong feeling", "too flat", "too much", "too early", "too 
 /** `said` is when each word of the reply starts, in seconds. */
 export type Words = { user: string; reply: string; said: number[] };
 
-/** Lines to look at with the models named. `clips` maps what made a clip to its key. */
-export type Named = {
-  lines: { words: Words; fps: number; feeling: string | null; clips: Record<string, string> }[];
-  /** Pairs still to be judged blind. Their lines are not here. */
-  waiting: number;
-};
-
 /** One question. `clips` are opaque: nothing in them says which model acted. */
 export type Item = {
   mode: Mode;

@@ -2,7 +2,6 @@
   import { SiteHeader } from "@expressing-machines/design";
   import Annotate from "./Annotate.svelte";
   import Chat from "./Chat.svelte";
-  import Compare from "./Compare.svelte";
   import Datasets from "./Datasets.svelte";
   import Intro from "./Intro.svelte";
   import SignIn from "./SignIn.svelte";
@@ -23,11 +22,10 @@
   /** A dataset has a page of its own, under #datasets/ and its id. */
   const datasets = $derived(page === "#datasets" || page.startsWith("#datasets/"));
   /** Where the address leads without a page in it. */
-  const intro = $derived(!["#chat", "#annotate", "#compare"].includes(page) && !datasets);
+  const intro = $derived(!["#chat", "#annotate"].includes(page) && !datasets);
   const pages = $derived([
     { name: "Chat", href: "#chat", current: page === "#chat" },
     { name: "Annotate", href: "#annotate", current: page === "#annotate" },
-    { name: "Compare", href: "#compare", current: page === "#compare" },
     { name: "Datasets", href: "#datasets", current: datasets },
   ]);
   const onsignedout = () => (access = "out");
@@ -45,8 +43,6 @@
     <div class="before" style:--header="{header}px">
       {#if page === "#annotate"}
         <Annotate {onsignedout} />
-      {:else if page === "#compare"}
-        <Compare {onsignedout} />
       {:else}
         <Datasets id={page.split("/")[1]} {onsignedout} />
       {/if}

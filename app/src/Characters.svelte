@@ -22,7 +22,7 @@
 >
   {#each CHARACTERS as who (who.id)}
     <ToggleGroupItem value={who.id} title={who.name} aria-label={who.name} class="p-1.5">
-      <span class="w-8 md:w-16 lg:w-8 xl:w-16 dark:invert"><Bitmap frames={bytes(who.portrait)} at={0} /></span>
+      <span class="w-8 md:w-16 lg:w-8 xl:w-16"><Bitmap frames={bytes(who.portrait)} at={0} /></span>
     </ToggleGroupItem>
   {/each}
 </ToggleGroup>

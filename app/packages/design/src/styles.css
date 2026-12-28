@@ -9,7 +9,8 @@
 
 @layer base {
   :root {
-    color-scheme: light dark;
+    /* Whatever the device is set to. See the README for a dark one. */
+    color-scheme: light;
   }
   body {
     background: var(--color-paper);

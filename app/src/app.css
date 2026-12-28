@@ -6,19 +6,13 @@
   --ink: #000;
   --paper: #fff;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #fff;
-    --paper: #000;
-  }
-}
 /* Set by the chat while a phone's keyboard is up: no header, for the room it takes. */
 .typing header {
   display: none;
 }
 
 /*
- * Annotate, Compare and Datasets still look as they did before the design system. Each leaves here
+ * Annotate and Datasets still look as they did before the design system. Each leaves here
  * when it is redrawn, and the last takes all of this with it.
  */
 .before {

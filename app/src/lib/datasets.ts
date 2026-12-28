@@ -320,7 +320,7 @@ export const DATASETS: Dataset[] = [
     icon: "AAAAAAAf+AAAYAYAAYABgAIAAEAEAAAgCAAAEBAAAAgT/D/IIAAABCAAAARAAAACT///4k3+3+JL/r/iR/x/wkP4P4JAAAACQAAAAkAAAAJAAAACIAAABCAAAAQQH/gIEAAACAgAABAEAAAgAgAAQAGAAYAAYAYAAB/4AAAAAAA=",
     status: "test only",
     size: "72 lines, 27 hours",
-    feeds: "Every model on the Compare page",
+    feeds: "Every model",
     from: "A line no model has seen",
     to: "The same line acted by each model",
     counts: [
@@ -333,7 +333,7 @@ export const DATASETS: Dataset[] = [
     steps: [
       "Write short exchanges for a range of feelings, and never tune on them.",
       "Have two models act each line, and choose between them without knowing which is which.",
-      "Show the names on the Compare page only when every pair has been judged.",
+      "Look at which model is which only when every pair has been judged.",
       "Set recorded people and some characters aside, to measure blinks, head movement and stray pixels.",
     ],
     note: "About 30 of the 85 or so people first held out also appear in training, in other recordings.",

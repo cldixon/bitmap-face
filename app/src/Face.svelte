@@ -19,11 +19,7 @@
         followLive(picture, player);
       },
     });
-    const dark = matchMedia("(prefers-color-scheme: dark)");
-    const recolour = () => view.colours(colour("--ink"), colour("--paper"));
-    dark.addEventListener("change", recolour);
     return () => {
-      dark.removeEventListener("change", recolour);
       view.stop();
       followLive(null);
     };

@@ -120,8 +120,6 @@ export function handler(config: Config) {
         }
         case "GET progress":
           return json(store.progress());
-        case "GET named":
-          return json(store.named());
         case "GET next": {
           const mode = url.searchParams.get("mode") ?? "";
           if (!Object.hasOwn(MODES, mode)) return json({ error: "no such task" }, 400);

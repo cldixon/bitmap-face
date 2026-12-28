@@ -22,7 +22,6 @@
   ];
   const LOOK = [
     { name: "Annotate", href: "#annotate", about: "Judge short performances. Your answers are saved." },
-    { name: "Compare", href: "#compare", about: "See the versions of the face side by side." },
     { name: "Datasets", href: "#datasets", about: "Look at what the faces learn from." },
   ];
   /** Stillness between two showings. */
@@ -64,7 +63,7 @@
 </script>
 
 <section class="flex flex-col items-center gap-6 px-5 pt-6 pb-14 text-center md:pt-10">
-  <div class="w-80 max-w-full dark:invert" role="img" aria-label="A small black and white face, talking">
+  <div class="w-80 max-w-full" role="img" aria-label="A small black and white face, talking">
     <Bitmap frames={clips[star]!} at={frame} />
   </div>
   <p class="min-h-32 max-w-150 font-label text-speech md:min-h-24">
@@ -110,7 +109,7 @@
   >
     {#each CAST as { id, name }, i (id)}
       <ToggleGroupItem value={id} class="w-27 px-0.5 pt-2 pb-1 md:w-30">
-        <span class="w-24 dark:invert"><Bitmap frames={clips[i]!} at={frame} /></span>{name}
+        <span class="w-24"><Bitmap frames={clips[i]!} at={frame} /></span>{name}
       </ToggleGroupItem>
     {/each}
   </ToggleGroup>
