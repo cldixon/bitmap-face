@@ -3,6 +3,7 @@
   import { Button, Icon, SiteFooter, ToggleGroup, ToggleGroupItem } from "@expressing-machines/design";
   import { onMount } from "svelte";
   import Bitmap from "./Bitmap.svelte";
+  import Heads from "./Heads.svelte";
   import { intro } from "./lib/api";
   import { CHARACTERS } from "./lib/characters";
   import { FPS, bytes } from "./lib/moving";
@@ -34,6 +35,9 @@
   let star = $state(0);
   let frame = $state(0);
   let playing = $state(false);
+
+  /** The word being said so many frames from now, by its place in WORDS. */
+  const coming = (later: number) => Math.max(said.findLastIndex((at) => at <= (frame + later) / FPS), 0);
 
   onMount(() => {
     intro().then(
@@ -94,6 +98,17 @@
   <p>
     <em>No one tells it when to smile, blink or look away.</em> It learned that from recordings of people in conversation,
     redrawn as small faces like these.
+  </p>
+
+  <h2 class="pixel-title mt-7">One model, two heads</h2>
+  <p>
+    That second network is a second head on the language model. One head turns what the model is thinking into the next
+    word. The other turns it into the next face.
+  </p>
+  <div class="my-4"><Heads frames={clips[star]!} at={frame} word={WORDS[coming(0)]!} {coming} /></div>
+  <p>
+    The word head reads the last layer. The face head reads layer 16, two thirds of the way through, along with its own
+    last eight seconds, so that each face follows from the one before.
   </p>
 
   <h2 class="pixel-title mt-7">It can be somebody else</h2>

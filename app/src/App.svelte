@@ -30,12 +30,24 @@
     { name: "Annotations", href: "#annotations", current: annotate },
     { name: "Datasets", href: "#datasets", current: datasets },
   ]);
+  /** Home is the address with nothing after it. #intro was its name once, and still leads there. */
+  function arrive() {
+    page = location.hash;
+    if (page === "#intro") history.replaceState(null, "", location.pathname + location.search);
+  }
+  /** Goes there without loading the site again, which would end the conversation. */
+  function home() {
+    if (location.hash) history.pushState(null, "", location.pathname + location.search);
+    page = "";
+    scrollTo(0, 0);
+  }
+  arrive();
   const onsignedout = () => (access = "out");
 </script>
 
-<svelte:window onhashchange={() => (page = location.hash)} />
+<svelte:window onhashchange={arrive} />
 
-<div bind:offsetHeight={header} class="pt-[env(safe-area-inset-top)]"><SiteHeader name={NAME} {pages} /></div>
+<div bind:offsetHeight={header} class="pt-[env(safe-area-inset-top)]"><SiteHeader name={NAME} {pages} onhome={home} /></div>
 
 {#if chat || annotate}
   <!-- Without the password they are only there to be seen. -->
@@ -53,7 +65,7 @@
       what={chat ? "Chatting with Bit" : "Data annotation"}
       above={header}
       onsignedin={() => (access = "in")}
-      onclose={() => (location.hash = "#intro")}
+      onclose={home}
     />
   {/if}
 {:else if datasets}
