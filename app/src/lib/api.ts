@@ -1,4 +1,5 @@
 /** The app's own server. It holds the password and the model's key; see server/index.ts. */
+import type { Example } from "./datasets.ts";
 import type { Told } from "./moving.ts";
 import type { Answer, Item, Mode, Named, Progress } from "./tasks.ts";
 
@@ -116,6 +117,9 @@ export async function saveAnswer(answer: Answer): Promise<void> {
 export async function undoAnswer(id: string): Promise<void> {
   await post("/api/annotate/undo", { id });
 }
+
+/** Examples of a dataset; none before a script has sent them. */
+export const examples = async (id: string): Promise<Example[]> => (await send(`/api/datasets/${id}`)).json();
 
 export async function* jsonLines<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
   const reader = body.getReader();
