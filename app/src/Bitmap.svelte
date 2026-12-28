@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** One frame of a clip, always black on white: a face inverted by dark mode may read differently. */
+  /** One frame of a clip, black on white. */
   let { frames, at }: { frames: Uint8Array; at: number } = $props();
   let canvas: HTMLCanvasElement;
 

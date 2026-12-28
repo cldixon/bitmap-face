@@ -25,67 +25,27 @@
   const over = $derived(seconds > spokenBy(reply, words.said));
 </script>
 
-<button class="caption" {onclick} aria-label="Play from the start">
+<button
+  class="grid min-h-25 touch-manipulation content-start text-center font-label text-label"
+  {onclick}
+  aria-label="Play from the start"
+>
   <!-- Always there, so that the words keep one height while they play. -->
-  <span class={["whole", { hidden: !whole }]}>
-    <span><b>Other person:</b> {words.user}</span>
-    <span class="reply"><b>Face:</b> {words.reply}</span>
-    {#if still}<span>Tap to play</span>{/if}
+  <span class={["col-start-1 row-start-1 grid gap-1", { invisible: !whole }]}>
+    <span class="text-quiet">Other person: {words.user}</span>
+    <span>Face: {words.reply}</span>
+    {#if still}<span class="action">Tap to play</span>{/if}
   </span>
-  {#if !whole && phrase}
-    <span>
-      <b class="now">{over ? "Finished" : "Speaking"}</b>
-      <span class="phrase">
-        {#each reply.slice(...phrase) as word, i}<span class={{ said: seconds >= words.said[phrase[0] + i]! }}>{word}</span>{" "}{/each}
-      </span>
+  {#if !whole}
+    <span class="col-start-1 row-start-1">
+      <span class="block text-note text-quiet">{!phrase ? "Listening" : over ? "Finished" : "Speaking"}</span>
+      {#if phrase}
+        <span class="block text-speech">
+          {#each reply.slice(...phrase) as word, i}<span class={{ "text-quiet": seconds < words.said[phrase[0] + i]! }}>{word}</span>{" "}{/each}
+        </span>
+      {:else}
+        <span class="block">Other person: {words.user}</span>
+      {/if}
     </span>
-  {:else if !whole}
-    <span><b class="now">Listening</b> <span class="other">Other person: {words.user}</span></span>
   {/if}
 </button>
-
-<style>
-  button {
-    touch-action: manipulation;
-  }
-  .caption {
-    display: grid;
-    align-items: start;
-    min-height: 4.5rem;
-    padding: 0.25rem 0;
-    border: 0;
-    font-size: 0.8rem;
-    line-height: 1.3;
-    text-align: center;
-  }
-  .caption > * {
-    grid-area: 1 / 1;
-  }
-  .whole {
-    display: grid;
-    gap: 0.25rem;
-  }
-  .hidden {
-    visibility: hidden;
-  }
-  .caption:active:enabled {
-    background: none;
-    color: inherit;
-  }
-  .now,
-  .phrase,
-  .other {
-    display: block;
-  }
-  .reply {
-    font-size: 0.9rem;
-  }
-  .phrase {
-    font-size: 1.35rem;
-    font-weight: bold;
-    line-height: 1.4;
-  }
-  .phrase span:not(.said) {
-    opacity: 0.45;
-  }
-</style>

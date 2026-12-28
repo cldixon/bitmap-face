@@ -1,0 +1,67 @@
+/*
+ * Every value the site is drawn with. Paper's file has the same tokens under the same names, so a
+ * change belongs in both (Paper writes --text-body--line-height with single dashes). Tailwind makes its classes from these: bg-ink, text-body, font-pixel.
+ */
+@theme static {
+  /* Nothing of Tailwind's own look: a class that isn't about a token below does not exist. */
+  --color-*: initial;
+  --font-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+
+  --color-ink: #111111;
+  --color-paper: #ffffff;
+  /* Words that matter less: what is still to be said, the footer's headings. */
+  --color-quiet: #666666;
+  /* The box around what the person says. */
+  --color-said: #e2e2e2;
+  /* Words that lead to another page or site, and nothing else. */
+  --color-link: #0000d4;
+
+  /* The name and the headings, and nothing smaller: its small letters are hard to tell apart. */
+  --font-pixel: "Pixelify Sans", monospace;
+  /* What the site and the person say: buttons, links, labels, speech. */
+  --font-label: "Geist Pixel", monospace;
+  /* What there is to read. */
+  --font-read: "EB Garamond", Georgia, serif;
+
+  /* The name of a page, at its top. */
+  --text-page: 42px;
+  --text-page--line-height: 48px;
+  --text-title: 30px;
+  --text-title--line-height: 36px;
+  --text-body: 22px;
+  --text-body--line-height: 34px;
+  --text-speech: 22px;
+  --text-speech--line-height: 32px;
+  --text-label: 20px;
+  --text-label--line-height: 28px;
+  --text-nav: 19px;
+  --text-nav--line-height: 24px;
+  --text-note: 18px;
+  --text-note--line-height: 26px;
+  --text-tag: 16px;
+  --text-tag--line-height: 26px;
+
+  /* p-1 is 4px, p-5 is 20px. */
+  --spacing: 4px;
+  /* The width of a page of text, with its margins. */
+  --container-page: 680px;
+  /* A page that is a list, or has things side by side. */
+  --container-wide: 860px;
+}
+
+/* Lines are two pixels: solid around what can be used, dotted between parts of a page. */
+@utility line {
+  border: 2px solid var(--color-ink);
+}
+@utility dots-t {
+  border-top: 2px dotted var(--color-ink);
+}
+@utility dots-b {
+  border-bottom: 2px dotted var(--color-ink);
+}
+@utility dots-l {
+  border-left: 2px dotted var(--color-ink);
+}

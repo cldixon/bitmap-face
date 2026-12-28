@@ -391,9 +391,16 @@ phone  --password-->  app/server (Bun, on Railway)  --Modal key-->  modal_serve.
        <--text and a face for each moment of it, streamed back through both--
 ```
 
+What it looks like is in one place, the package `app/packages/design`: its tokens, components and icons, and how to
+add to them, are in the README there.
+
+Anyone can see the pages. Chat and Annotations open behind a box that asks for the password, and the server
+refuses what they do without it: only the pages, the clips and the examples of the Datasets page are public.
+After ten wrong passwords from one address, or 300 from everywhere, nobody there can try for 15 minutes.
+
 It opens on an introduction, `Intro.svelte`. The faces there are clips that Bit 2.1 drew earlier, so
 they cost nothing to show. They are kept on the app's volume and not here, like the examples of the
-Datasets page, and are sent the same way under the name `intro`. Without them the faces keep still.
+Datasets page, and are sent the same way under the name `intro-bit`. Without them the faces keep still.
 
 The Chat page offers every version of the face, listed in `bitmap_face/express/versions.json`:
 
@@ -412,7 +419,7 @@ The Bits were called Dots until 28 December 2026. Their ids, weight files and sa
 say `dot-`, because clips and answers already stored go by those ids.
 
 Bit 1 is the same model before it was taught to draw in 8 passes instead of 64. That is too
-slow for the live chat, so it is only on the Compare page.
+slow for the live chat, so the page doesn't offer it.
 
 Faces 2 and up and the Bits move by themselves: they blink, glance and turn their heads while they
 speak and after. `perform.py` lays the reply out in time as speech and draws 15 pictures
@@ -459,7 +466,7 @@ version 7 can't check Svelte files under Bun yet
 
 ### Annotating
 
-The Annotate page plays performances and records what a person thinks of them:
+The Annotations page plays performances and records what a person thinks of them:
 which of two is better, whether one works and what is off about it, or what a face
 seems to feel when its words are hidden. A fourth task compares two models on lines
 that are never trained on; its answers are a separate set all the way to the export.
@@ -477,10 +484,8 @@ python -m bitmap_face.annotations push lines.jsonl
 python -m bitmap_face.annotations pull answers.jsonl          # add --set test for the test set
 ```
 
-The Compare page shows the same lines with the models named: pick one or more and
-step through the lines, with nothing recorded. It has only test lines, and a source's
-lines stay off it until every blind pair from that source is judged. A clip pushed with
-`"asked": false` is there to be compared and makes no question on the Annotate page.
+A clip pushed with `"asked": false` is only kept, and makes no question. A Compare page used to
+show such clips beside the others with the models named. It went on 28 December 2026.
 
 To ask something new, add a mode to `app/src/lib/tasks.ts` and its buttons to
 `Annotate.svelte`.
@@ -492,8 +497,8 @@ from and its licence, how it is made, how much there is, and examples of what go
 what comes out. The text is in `app/src/lib/datasets.ts`, so update it when a dataset changes.
 
 The examples are not in this repository, because some show recordings or lines under
-non-commercial licences. They are kept on the app's volume, behind its password, and a script
-sends them there:
+non-commercial licences. They are kept on the app's volume, and a script sends them there. The site shows
+them to anyone, so a new source needs its credit and its licence in `datasets.ts`:
 
 ```
 export FACE_CHAT_URL=https://...  ANNOTATIONS_KEY=...

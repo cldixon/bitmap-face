@@ -1,9 +1,9 @@
 /**
  * What the faces learn from: the catalogue behind the Datasets page.
  *
- * Only descriptions are here. The examples show recordings of people and lines under
- * non-commercial licences, so they stay out of this repository: `bitmap_face.datasets`
- * sends them to the app's volume, by the ids below.
+ * Only descriptions are here. Some examples come from recordings and lines under non-commercial
+ * licences. The site may show them, with credit, and they stay out of this repository:
+ * `bitmap_face.datasets` sends them to the app's volume, by the ids below.
  */
 
 export const STAGES = [
@@ -16,7 +16,12 @@ export const STAGES = [
 
 export type Status = "in use" | "in progress" | "collecting" | "test only";
 
-export type Source = { name: string; licence: string; url?: string };
+/** `credit` is who made it and what we changed, which the licences ask for where it is shown. */
+export type Source = { name: string; url?: string; licence?: { name: string; url: string }; credit?: string };
+
+const BY_NC = { name: "CC BY-NC 4.0", url: "https://creativecommons.org/licenses/by-nc/4.0/" };
+const BY_NC_SA = { name: "CC BY-NC-SA 4.0", url: "https://creativecommons.org/licenses/by-nc-sa/4.0/" };
+const APACHE = { name: "Apache 2.0", url: "https://www.apache.org/licenses/LICENSE-2.0" };
 
 export type Dataset = {
   id: string;
@@ -41,21 +46,29 @@ export type Dataset = {
   note?: string;
 };
 
-const OURS: Source = { name: "Made for this project", licence: "our own" };
+const OURS: Source = { name: "Made for this project" };
 const SEAMLESS: Source = {
   name: "Seamless Interaction, Meta",
-  licence: "CC BY-NC 4.0",
+  licence: BY_NC,
+  credit: "By Vasu Agrawal and others, 2025. A few seconds of its words and face tracking are shown, and the charts and faces are drawn from them.",
   url: "https://github.com/facebookresearch/seamless_interaction",
 };
-const BEAT: Source = { name: "BEAT", licence: "Apache 2.0", url: "https://pantomatrix.github.io/BEAT/" };
+const BEAT: Source = {
+  name: "BEAT",
+  licence: APACHE,
+  credit: "By Haiyang Liu and others, 2022. The charts are drawn from its face tracking.",
+  url: "https://pantomatrix.github.io/BEAT/",
+};
 const DAILYDIALOG: Source = {
   name: "DailyDialog",
-  licence: "CC BY-NC-SA 4.0",
+  licence: BY_NC_SA,
+  credit: "By Yanran Li and others, 2017. The words are as they were, and the faces are ours.",
   url: "https://huggingface.co/datasets/li2017dailydialog/daily_dialog",
 };
 const GOEMOTIONS: Source = {
   name: "GoEmotions, Google Research",
-  licence: "Apache 2.0",
+  licence: APACHE,
+  credit: "By Dorottya Demszky and others, 2020. The comments are as they were, and the faces are ours.",
   url: "https://github.com/google-research/google-research/tree/master/goemotions",
 };
 
@@ -264,7 +277,7 @@ export const DATASETS: Dataset[] = [
     id: "picks",
     stage: "refine",
     name: "Picks by hand",
-    about: "Which take is better, answered on the Annotate page.",
+    about: "Which take is better, answered on the Annotations page.",
     icon: "AAAAAAAf+AAAYAYAAYABgAIAAEAEAAAgCOAAEBMcAAgQAAAIIAAHBCAAOMRAAAACQAAAAkDwDwJA8A8CQPAPAkBgBgJAAAACQAAAAkAAAAJAAAACIAAABCAIAAQQF+AIEAAYCAgAABAEAAAgAgAAQAGAAYAAYAYAAB/4AAAAAAA=",
     status: "collecting",
     size: "100 answers so far",
@@ -320,7 +333,7 @@ export const DATASETS: Dataset[] = [
     icon: "AAAAAAAf+AAAYAYAAYABgAIAAEAEAAAgCAAAEBAAAAgT/D/IIAAABCAAAARAAAACT///4k3+3+JL/r/iR/x/wkP4P4JAAAACQAAAAkAAAAJAAAACIAAABCAAAAQQH/gIEAAACAgAABAEAAAgAgAAQAGAAYAAYAYAAB/4AAAAAAA=",
     status: "test only",
     size: "72 lines, 27 hours",
-    feeds: "Every model on the Compare page",
+    feeds: "Every model",
     from: "A line no model has seen",
     to: "The same line acted by each model",
     counts: [
@@ -333,14 +346,14 @@ export const DATASETS: Dataset[] = [
     steps: [
       "Write short exchanges for a range of feelings, and never tune on them.",
       "Have two models act each line, and choose between them without knowing which is which.",
-      "Show the names on the Compare page only when every pair has been judged.",
+      "Look at which model is which only when every pair has been judged.",
       "Set recorded people and some characters aside, to measure blinks, head movement and stray pixels.",
     ],
     note: "About 30 of the 85 or so people first held out also appear in training, in other recordings.",
   },
 ];
 
-/** What an example is made of. Pictures are base64, 128 bytes each, as on the Annotate page. */
+/** What an example is made of. Pictures are base64, 128 bytes each, as on the Annotations page. */
 export type Part =
   | { show: "clip"; label: string; frames: string }
   | { show: "stills"; label: string; frames: string }

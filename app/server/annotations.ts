@@ -4,14 +4,13 @@
  * A line is one exchange (what the user says, what the face replies) in one of two
  * sets. `train` answers may be learned from; `test` ones only ever compare models, and
  * the two are never handed out together. A clip is one performance of a line. Which
- * model made it is stored and exported, and never sent with a question: only `named`
- * tells it, about lines with no question left.
+ * model made it is stored and exported, and never sent to the page.
  *
  * Answers are only added. Undo marks one as undone.
  */
 import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { MODES, type Answer, type Item, type Mode, type Named, type Progress, allowed } from "../src/lib/tasks.ts";
+import { MODES, type Answer, type Item, type Mode, type Progress, allowed } from "../src/lib/tasks.ts";
 
 export type Line = {
   id: string;
@@ -31,7 +30,7 @@ export type Line = {
     made_by: string;
     /** Base64 of 128 bytes a frame: 32 rows of 32 pixels, first pixel in the high bit, 1 is ink. */
     frames: string;
-    /** False for a clip that is only there to be looked at, by name. No question is made of it. */
+    /** False for a clip that is only kept. No question is made of it. */
     asked?: boolean;
     [more: string]: unknown;
   }[];
@@ -218,41 +217,6 @@ export class Annotations {
     // Naming a feeling is about the face alone, so the words stay here.
     if (MODES[mode].task !== "name") item.words = { user: line.user, reply: line.reply, said: JSON.parse(line.said) };
     return item;
-  }
-
-  /**
-   * The test lines with the name of what made each clip. Seeing a model by name gives
-   * away its hand, so a source's lines are kept back until every pair in it is judged.
-   */
-  named(): Named {
-    const judged = new Set(this.answers("test").map((x) => pairKey(x.a, x.b)));
-    const asked = new Map<string, string[]>();
-    for (const c of this.clips("test")) asked.set(c.line, [...(asked.get(c.line) ?? []), c.id]);
-    const lines = this.db
-      .query<{ id: string; source: string; user: string; reply: string; said: string; fps: number; feeling: string | null }, []>(
-        `SELECT id, source, user, reply, said, fps, feeling FROM lines WHERE "set" = 'test' ORDER BY rowid`,
-      )
-      .all();
-    let waiting = 0;
-    const closed = new Set<string>();
-    for (const { id, source } of lines) {
-      const mine = asked.get(id) ?? [];
-      const left = mine.flatMap((a, i) => mine.slice(i + 1).filter((b) => !judged.has(pairKey(a, b)))).length;
-      waiting += left;
-      if (left) closed.add(source);
-    }
-    const clips = this.db.query<{ key: string; made_by: string }, [string]>(`SELECT key, made_by FROM clips WHERE line = ? ORDER BY rowid`);
-    return {
-      waiting,
-      lines: lines
-        .filter((l) => !closed.has(l.source))
-        .map(({ id, user, reply, said, fps, feeling }) => ({
-          fps,
-          feeling,
-          words: { user, reply, said: JSON.parse(said) },
-          clips: Object.fromEntries(clips.all(id).map((c) => [c.made_by, c.key])),
-        })),
-    };
   }
 
   /** Saves an answer. Sending the same one twice, after a lost reply, saves it once. */

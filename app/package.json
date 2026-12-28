@@ -2,6 +2,9 @@
   "name": "bitmap-face-chat",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "dev": "bun --bun vite",
     "dev:server": "bun --watch server/index.ts",
@@ -11,10 +14,13 @@
     "test": "bun test"
   },
   "devDependencies": {
+    "@expressing-machines/design": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "^1.5.0",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
+    "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vite": "^8.4.5"
   }

@@ -1,8 +1,9 @@
 /**
  * Serves the built page, and stands between it and the model.
  *
- * The browser signs in with one password and gets a cookie. The model's URL and
- * key stay here: /api/chat, /api/sit and /api/wake pass through to bitmap_face/express/modal_serve.py.
+ * Anyone may see the pages, and what the home page and the Datasets page show. Chat and Annotate take
+ * one password, for which the browser gets a cookie. The page only asks for it: what keeps others out
+ * is that everything else under /api/ is refused here without the cookie. The model's URL and key stay here: /api/chat, /api/sit and /api/wake pass through to bitmap_face/express/modal_serve.py.
  *
  *   APP_PASSWORD   what to type to get in
  *   MODEL_URL      the URL `modal deploy` printed
@@ -19,7 +20,7 @@
 import { join, normalize } from "node:path";
 import { MODES, type Answer, type Mode } from "../src/lib/tasks.ts";
 import { Annotations, type Line, Refused } from "./annotations.ts";
-import { Limiter, check, cookie, issue, matches } from "./auth.ts";
+import { Limiter, check, cookie, issue, matches, network, signingKey } from "./auth.ts";
 import { Examples } from "./datasets.ts";
 
 export type Config = {
@@ -45,19 +46,24 @@ const tooLong = ({ headers }: Request) =>
   headers.has("transfer-encoding") || Number(headers.get("content-length") ?? 0) > MAX_BODY;
 
 export function handler(config: Config) {
+  const key = signingKey(config.password, config.modelSecret);
+  const signedIn = (request: Request) => check(request, key);
   const failures = new Limiter(10, 15 * 60_000);
+  /** From everywhere together, for a guesser with many addresses. Whoever has a cookie doesn't notice. */
+  const allFailures = new Limiter(300, 15 * 60_000);
 
   async function login(request: Request): Promise<Response> {
     // Railway's proxy sets this; without one, everybody shares a count.
-    const who = request.headers.get("x-real-ip") ?? "";
-    if (failures.full(who)) return json({ error: "too many tries; wait 15 minutes" }, 429);
+    const who = network(request.headers.get("x-real-ip") ?? "");
+    if (failures.full(who) || allFailures.full("")) return json({ error: "too many tries; wait 15 minutes" }, 429);
     const body = (await request.json().catch(() => null)) as { password?: unknown } | null;
     if (typeof body?.password !== "string" || !matches(body.password, config.password)) {
       failures.add(who);
+      allFailures.add("");
       return json({ error: "wrong password" }, 401);
     }
     const secure = request.headers.get("x-forwarded-proto") === "https";
-    return json({ ok: true }, 200, { "set-cookie": cookie(issue(config.password), secure) });
+    return json({ ok: true }, 200, { "set-cookie": cookie(issue(key), secure) });
   }
 
   async function model(path: string, request: Request): Promise<Response> {
@@ -120,8 +126,6 @@ export function handler(config: Config) {
         }
         case "GET progress":
           return json(store.progress());
-        case "GET named":
-          return json(store.named());
         case "GET next": {
           const mode = url.searchParams.get("mode") ?? "";
           if (!Object.hasOwn(MODES, mode)) return json({ error: "no such task" }, 400);
@@ -151,7 +155,7 @@ export function handler(config: Config) {
     }
   }
 
-  /** Examples of a dataset: the page reads them, and only a script may send them. */
+  /** Examples of a dataset: anyone may read them, and only a script may send them. */
   async function datasets(id: string, request: Request): Promise<Response> {
     const store = config.examples;
     if (!store) return json({ error: "no place to keep examples; see server/index.ts" }, 503);
@@ -164,7 +168,7 @@ export function handler(config: Config) {
     return new Response(found, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
   }
 
-  /** A character's quiet moments. Without the password, since the sign-in page has a tab too. */
+  /** A character's quiet moments. */
   async function idle(id: string): Promise<Response> {
     const found = await config.examples?.get(`idle-${id}`);
     if (!found) return json({ error: "not found" }, 404);
@@ -187,25 +191,24 @@ export function handler(config: Config) {
     }
     if (request.method === "GET" && pathname === "/api/health") return json({ ok: true });
     if (request.method === "GET" && pathname === "/api/session") {
-      return check(request, config.password) ? json({ ok: true }) : json({ error: "sign in" }, 401);
+      return json({ signedIn: signedIn(request) });
     }
     if (request.method === "GET" && pathname.startsWith("/api/idle/")) return idle(pathname.slice("/api/idle/".length));
-    const importing = pathname === "/api/annotate/lines" && (script(request) || check(request, config.password));
+    const importing = pathname === "/api/annotate/lines" && (script(request) || signedIn(request));
     if (pathname.startsWith("/api/datasets/")) {
-      const may = request.method === "PUT" ? script(request) : check(request, config.password);
-      if (!may) return json({ error: "sign in" }, 401);
+      if (request.method !== "GET" && !script(request)) return json({ error: "sign in" }, 401);
       return datasets(pathname.slice("/api/datasets/".length), request);
     }
     if (!importing && tooLong(request)) return json({ error: "too long" }, 413);
     if (pathname.startsWith("/api/annotate/")) {
       const path = pathname.slice("/api/annotate/".length);
       const scripted = (path === "lines" || path === "export") && script(request);
-      if (!scripted && !check(request, config.password)) return json({ error: "sign in" }, 401);
+      if (!scripted && !signedIn(request)) return json({ error: "sign in" }, 401);
       return annotate(path, request, url);
     }
     if (request.method !== "POST") return json({ error: "not found" }, 404);
     if (pathname === "/api/login") return login(request);
-    if (!check(request, config.password)) return json({ error: "sign in" }, 401);
+    if (!signedIn(request)) return json({ error: "sign in" }, 401);
     if (pathname === "/api/chat") return model("/chat", request);
     if (pathname === "/api/sit") return model("/sit", request);
     if (pathname === "/api/wake") return model("/wake", request);

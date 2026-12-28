@@ -3,7 +3,9 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { jsonLines } from "../src/lib/api.ts";
-import { Limiter, issue, valid } from "./auth.ts";
+import { Limiter, issue, network, valid } from "./auth.ts";
+import { Annotations } from "./annotations.ts";
+import { Examples } from "./datasets.ts";
 import { handler } from "./index.ts";
 
 const password = "correct horse";
@@ -35,7 +37,8 @@ beforeAll(async () => {
   await writeFile(join(dist, "index.html"), "<p>page</p>");
   await writeFile(join(dist, "assets", "a-1.js"), "1");
   await writeFile(join(dist, "..", "secret.txt"), "no");
-  handle = handler({ password, modelUrl: `${model.url}`, modelKey: "wk", modelSecret: "ws", dist });
+  handle = handler({ password, modelUrl: `${model.url}`, modelKey: "wk", modelSecret: "ws", dist, annotationsKey: "script",
+    annotations: new Annotations(":memory:"), examples: new Examples(join(dist, "none")) });
 });
 afterAll(() => model.stop(true));
 
@@ -55,6 +58,31 @@ test("nothing reaches the model without signing in", async () => {
     expect((await post(path, {}, { cookie: "face_session=9999999999.x" })).status).toBe(401);
   }
   expect(calls).toEqual([]);
+});
+
+test("signed out, only the open parts answer", async () => {
+  const ask = async (method: string, path: string, headers: Record<string, string> = {}) =>
+    (await handle(new Request(`http://app${path}`, { method, headers, body: method === "GET" ? undefined : "[]" }))).status;
+  const forged = { cookie: `face_session=${issue(password)}` }; // knows the password's hash, not how cookies are signed
+  for (const headers of [{}, forged, { authorization: "Bearer " }, { authorization: "Bearer wrong" }] as Record<string, string>[]) {
+    for (const [method, path] of [
+      ["POST", "/api/chat"], ["POST", "/api/sit"], ["POST", "/api/wake"], ["POST", "/api/wake/"], ["POST", "//api/chat"],
+      ["GET", "/api/annotate/progress"], ["GET", "/api/annotate/next?mode=test"], ["GET", "/api/annotate/clip/abc"],
+      ["GET", "/api/annotate/export"], ["GET", "/api/annotate/export?set=test"], ["POST", "/api/annotate/lines"],
+      ["POST", "/api/annotate/answer"], ["POST", "/api/annotate/undo"], ["PUT", "/api/datasets/cast"],
+      ["POST", "/api/datasets/cast"], ["DELETE", "/api/datasets/cast"],
+    ] as const) {
+      expect([path, [401, 404].includes(await ask(method, path, headers))]).toEqual([path, true]);
+    }
+  }
+  for (const path of ["/", "/api/health", "/api/session", "/api/datasets/cast", "/api/datasets/intro-bit"]) {
+    expect([path, await ask("GET", path)]).toEqual([path, 200]);
+  }
+  const session = async (cookie: string) =>
+    (await handle(new Request("http://app/api/session", { headers: { cookie } }))).json();
+  expect(await session("")).toEqual({ signedIn: false });
+  expect(await session(forged.cookie)).toEqual({ signedIn: false });
+  expect(await session(await signIn())).toEqual({ signedIn: true });
 });
 
 test("the password gives a cookie, and the cookie gives the model with its key", async () => {
@@ -90,6 +118,21 @@ test("wrong passwords run out, for that address only", async () => {
   }
   expect((await post("/api/login", { password }, from)).status).toBe(429);
   expect((await post("/api/login", { password }, { "x-real-ip": "10.0.0.2" })).status).toBe(200);
+});
+
+test("wrong passwords run out for everyone together too", async () => {
+  const fresh = handler({ password, modelUrl: "", modelKey: "", modelSecret: "", dist: "" });
+  const login = (password: string, ip: string) =>
+    fresh(new Request("http://app/api/login", { method: "POST", body: JSON.stringify({ password }), headers: { "x-real-ip": ip } }));
+  for (let i = 0; i < 300; i++) expect((await login("x", `10.1.${i >> 8}.${i & 255}`)).status).toBe(401);
+  expect((await login(password, "10.2.0.1")).status).toBe(429);
+});
+
+test("tries are counted for a home, not for each of its IPv6 addresses", () => {
+  expect(network("10.0.0.1")).toBe("10.0.0.1");
+  expect(network("2001:db8:1:2:a:b:c:d")).toBe(network("2001:0db8:1:2::9"));
+  expect(network("2001:db8::1")).toBe(network("2001:db8:0:0:5::"));
+  expect(network("2001:db8:1:2::1")).not.toBe(network("2001:db8:1:3::1"));
 });
 
 test("cookies expire, and die with the password", () => {

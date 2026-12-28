@@ -1,0 +1,90 @@
+@import "@fontsource/pixelify-sans/latin-500.css";
+@import "@fontsource/geist-pixel/latin-400.css";
+@import "@fontsource/eb-garamond/latin-400.css";
+@import "@fontsource/eb-garamond/latin-400-italic.css";
+@import "tailwindcss" source(none);
+@import "./tokens.css";
+@import "./shadcn.css";
+@source "./";
+
+@layer base {
+  :root {
+    /* Whatever the device is set to. See the README for a dark one. */
+    color-scheme: light;
+  }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font: 22px/34px var(--font-read);
+  }
+  button:enabled {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  /* What is written in has a line around it already, which gets thicker. */
+  :is(input:not([type="range"]), textarea, select):focus-visible {
+    outline-offset: 0;
+  }
+  canvas {
+    image-rendering: pixelated;
+  }
+}
+
+/* The heading font's joined letters fall apart at this size. */
+@utility pixel-title {
+  font: 500 var(--text-title) / var(--text-title--line-height) var(--font-pixel);
+  font-variant-ligatures: none;
+}
+@utility page-title {
+  font: 500 var(--text-page) / var(--text-page--line-height) var(--font-pixel);
+  font-variant-ligatures: none;
+}
+/* Blue is for these alone: words that lead to another page or site. */
+@utility link {
+  color: var(--color-link);
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+  &:active {
+    text-decoration-thickness: 2px;
+  }
+  @media (hover: hover) {
+    &:hover,
+    .group:hover & {
+      text-decoration-thickness: 2px;
+    }
+  }
+}
+/* Words that do something on this page, such as Undo. */
+@utility action {
+  color: var(--color-ink);
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+  &:active:not(:disabled) {
+    text-decoration-thickness: 2px;
+  }
+  @media (hover: hover) {
+    &:hover:not(:disabled),
+    .group:hover:not(:disabled) & {
+      text-decoration-thickness: 2px;
+    }
+  }
+}
+/* Links in the header and the footer, where it is plain that they are links: a thin line under a pointer, and a black
+   one under the page you are on. */
+@utility nav-link {
+  text-underline-offset: 5px;
+  &[aria-current="page"] {
+    text-decoration: underline 1px var(--color-ink);
+  }
+  &:active:not([aria-current]) {
+    text-decoration: underline 1px var(--color-quiet);
+  }
+  @media (hover: hover) {
+    &:hover:not([aria-current]) {
+      text-decoration: underline 1px var(--color-quiet);
+    }
+  }
+}
