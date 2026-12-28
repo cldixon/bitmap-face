@@ -6,8 +6,11 @@ Send examples to the chat app's Datasets page.
 
 The file is {dataset id: [example, ...]}, with the ids and the parts of an example that
 app/src/lib/datasets.ts lists. What is sent replaces that dataset's old examples, and
-datasets that are not in the file keep theirs. The examples show recordings and lines that
-are not ours to publish, so the file stays out of this repository.
+datasets that are not in the file keep theirs.
+
+Sending makes them public at once: anyone can read /api/datasets/ and an id without the
+password, also for an id that no page shows. The examples show parts of recordings and lines
+that are other people's, with credit on the page, so the file stays out of this repository.
 """
 
 from __future__ import annotations
