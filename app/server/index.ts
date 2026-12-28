@@ -13,11 +13,13 @@
  * It also keeps the lines and answers of the annotation pages, in annotations.db:
  *   DATA_DIR         where; default the Railway volume. Without either, those pages are off
  *   ANNOTATIONS_KEY  lets a script add lines and fetch answers (bitmap_face/annotations.py)
+ * The same folder and key serve the examples of the Datasets page (bitmap_face/datasets.py).
  */
 import { join, normalize } from "node:path";
 import { MODES, type Answer, type Mode } from "../src/lib/tasks.ts";
 import { Annotations, type Line, Refused } from "./annotations.ts";
 import { Limiter, check, cookie, issue, matches } from "./auth.ts";
+import { Examples } from "./datasets.ts";
 
 export type Config = {
   password: string;
@@ -27,6 +29,7 @@ export type Config = {
   dist: string;
   annotations?: Annotations;
   annotationsKey?: string;
+  examples?: Examples;
 };
 
 const MAX_BODY = 96 * 1024;
@@ -147,6 +150,19 @@ export function handler(config: Config) {
     }
   }
 
+  /** Examples of a dataset: the page reads them, and only a script may send them. */
+  async function datasets(id: string, request: Request): Promise<Response> {
+    const store = config.examples;
+    if (!store) return json({ error: "no place to keep examples; see server/index.ts" }, 503);
+    if (request.method === "PUT") {
+      const sent = await request.json().catch(() => null);
+      return (await store.put(id, sent)) ? json({ ok: true }) : json({ error: "expected a list of examples" }, 400);
+    }
+    const found = request.method === "GET" ? await store.get(id) : null;
+    if (found === null) return json({ error: "not found" }, 404);
+    return new Response(found, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  }
+
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const { pathname } = url;
@@ -160,6 +176,11 @@ export function handler(config: Config) {
       return check(request, config.password) ? json({ ok: true }) : json({ error: "sign in" }, 401);
     }
     const importing = pathname === "/api/annotate/lines" && (script(request) || check(request, config.password));
+    if (pathname.startsWith("/api/datasets/")) {
+      const may = request.method === "PUT" ? script(request) : check(request, config.password);
+      if (!may) return json({ error: "sign in" }, 401);
+      return datasets(pathname.slice("/api/datasets/".length), request);
+    }
     if (!importing && tooLong(request)) return json({ error: "too long" }, 413);
     if (pathname.startsWith("/api/annotate/")) {
       const path = pathname.slice("/api/annotate/".length);
@@ -184,7 +205,7 @@ if (import.meta.main) {
     return value;
   };
   const folder = Bun.env.DATA_DIR ?? Bun.env.RAILWAY_VOLUME_MOUNT_PATH;
-  if (!folder) console.warn("no DATA_DIR or volume: the annotation pages are off");
+  if (!folder) console.warn("no DATA_DIR or volume: the annotation pages and the datasets' examples are off");
   const handle = handler({
     password: need("APP_PASSWORD"),
     modelUrl: need("MODEL_URL"),
@@ -193,6 +214,7 @@ if (import.meta.main) {
     dist: join(import.meta.dir, "..", "dist"),
     annotations: folder ? new Annotations(join(folder, "annotations.db")) : undefined,
     annotationsKey: Bun.env.ANNOTATIONS_KEY,
+    examples: folder ? new Examples(join(folder, "datasets")) : undefined,
   });
   const server = Bun.serve({
     port: Number(Bun.env.PORT ?? 3000),

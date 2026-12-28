@@ -473,6 +473,21 @@ lines stay off it until every blind pair from that source is judged. A clip push
 To ask something new, add a mode to `app/src/lib/tasks.ts` and its buttons to
 `Annotate.svelte`.
 
+### Datasets
+
+The Datasets page lists what the faces learn from, by training stage: where each dataset comes
+from and its licence, how it is made, how much there is, and examples of what goes in beside
+what comes out. The text is in `app/src/lib/datasets.ts`, so update it when a dataset changes.
+
+The examples are not in this repository, because some show recordings or lines under
+non-commercial licences. They are kept on the app's volume, behind its password, and a script
+sends them there:
+
+```
+export FACE_CHAT_URL=https://...  ANNOTATIONS_KEY=...
+python -m bitmap_face.datasets examples.json
+```
+
 ## Layout
 
 ```
@@ -495,6 +510,7 @@ bitmap_face/direct/         a face drawn pixel by pixel from a language model's 
 bitmap_face/wide/           the pictures they are made of: a wide space of faces and its tokenizer
 app/                        the chat app: Bun server, Svelte page (see above)
 bitmap_face/annotations.py  sends it performances to annotate, fetches the answers
+bitmap_face/datasets.py     sends it examples for the Datasets page
 web/face32/                 the live face: JS decoder, player, demo page (see above)
 tests/                      the conversion is the instrument, so it is tested first
 data/runs/                  run records
