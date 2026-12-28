@@ -47,14 +47,14 @@
   },
   {
     "id": "dot-1.1",
-    "name": "Dot 1.1 · Draws itself",
+    "name": "Bit 1.1 · Draws itself",
     "kind": "moving",
     "painter": "dot-1.1.pt",
     "guide": 2.0
   },
   {
     "id": "dot-2",
-    "name": "Dot 2 · Takes on a character",
+    "name": "Bit 2 · Takes on a character",
     "kind": "moving",
     "painter": "dot-2.pt",
     "guide": 1.0,
@@ -62,7 +62,7 @@
   },
   {
     "id": "dot-2.1",
-    "name": "Dot 2.1 · Fewer glitches",
+    "name": "Bit 2.1 · Fewer glitches",
     "kind": "moving",
     "painter": "dot-2.1.pt",
     "guide": 1.0,

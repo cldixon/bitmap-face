@@ -17,7 +17,7 @@ The painter is also asked for faces further ahead than the next one. The next fa
 nearly all in the last one. What someone is saying shows over seconds, and without this
 the trunk has little reason to listen.
 
-From Dot 2 on, three things more, each switched on in the config. A `portrait` is one
+From Bit 2 on, three things more, each switched on in the config. A `portrait` is one
 picture of the character: the painter sees it beside the last face, so an eye that has been
 shut for a while, or a pair of glasses, is drawn back as it was, and any picture can be asked
 to act. `clocks` say how long ago this word and this turn began and how soon the next do, so

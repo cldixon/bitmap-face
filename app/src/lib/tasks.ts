@@ -7,7 +7,7 @@ export type Task = "compare" | "rate" | "name";
  * `source` asks only about lines from there, and the other modes leave those lines to it.
  */
 export const MODES = {
-  takes: { task: "compare", set: "train", source: "dot-takes", title: "Pick the livelier take", about: "Dot acts the same line twice. Pick the take that feels more alive." },
+  takes: { task: "compare", set: "train", source: "dot-takes", title: "Pick the livelier take", about: "Bit acts the same line twice. Pick the take that feels more alive." },
   compare: { task: "compare", set: "train", title: "Compare two", about: "Two faces say the same line. Pick the better one. Tap a face to see it alone." },
   rate: { task: "rate", set: "train", title: "Rate one", about: "One face, one line. Say if it works, and what is off." },
   name: { task: "name", set: "train", title: "Name the feeling", about: "A face with no words. Say what it seems to feel." },
