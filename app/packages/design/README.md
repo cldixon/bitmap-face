@@ -27,8 +27,9 @@ square corners, two-pixel lines, our type, no shadows or fades. Take out the var
 **Adding an icon.** Draw it in `src/icons/pixels.ts`, a `#` for each black pixel. Show it at 16 or 24 pixels, so that
 its pixels are whole and about as thick as the lines.
 
-**Windows.** `Window` is for the one thing a page waits for, such as the password. It has the striped title bar and the
-close box of an early Macintosh, and the page under it is `greyed`: every other pixel left out.
+**Quiet first.** The page is paper and ink with dotted lines between its parts. A solid line goes around what can be used,
+and nothing looks like a window with a title bar. `Dialog` is for the one thing a page waits for, such as the password: a
+plain box, over a page that fades.
 
 **There is no dark mode for now.** Every colour comes from the five tokens, so one could come back by giving them other
 values, for the whole site or under one page. The faces are drawn by hand in black on white (`Live.svelte`,

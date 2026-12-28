@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Asks for the password. It is the server that keeps others out, by refusing whatever needs one. */
-  import { Button, Input, Window } from "@expressing-machines/design";
+  import { Button, Dialog, Input } from "@expressing-machines/design";
   import { onMount } from "svelte";
   import { signIn } from "./lib/api";
 
@@ -12,7 +12,7 @@
   let busy = $state(false);
   let field = $state<HTMLInputElement | null>(null);
 
-  // After the window has taken the focus for itself.
+  // After the box has taken the focus for itself.
   onMount(() => {
     const later = setTimeout(() => field?.focus());
     return () => clearTimeout(later);
@@ -34,8 +34,8 @@
   }
 </script>
 
-<Window title="Password" {above} {onclose}>
-  <form onsubmit={submit} class="flex flex-col gap-5 p-6">
+<Dialog title="Password" {above} {onclose}>
+  <form onsubmit={submit} class="flex flex-col gap-5">
     <p class="leading-8">{what} needs a password for now. Home and Datasets are open to everyone.</p>
     <div class="flex gap-2.5">
       <Input
@@ -51,4 +51,4 @@
     </div>
     <p role="alert" class="font-label text-note empty:hidden">{error}</p>
   </form>
-</Window>
+</Dialog>

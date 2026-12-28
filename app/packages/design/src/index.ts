@@ -4,7 +4,7 @@ export { default as SiteHeader } from "./components/SiteHeader.svelte";
 export { default as SiteFooter } from "./components/SiteFooter.svelte";
 export { Button } from "./components/ui/button/index.js";
 export { default as Range } from "./components/Range.svelte";
-export { default as Window } from "./components/Window.svelte";
+export { default as Dialog } from "./components/Dialog.svelte";
 export { Input } from "./components/ui/input/index.js";
 export { Textarea } from "./components/ui/textarea/index.js";
 export { NativeSelect, NativeSelectOption } from "./components/ui/native-select/index.js";

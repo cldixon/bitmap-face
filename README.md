@@ -394,7 +394,7 @@ phone  --password-->  app/server (Bun, on Railway)  --Modal key-->  modal_serve.
 What it looks like is in one place, the package `app/packages/design`: its tokens, components and icons, and how to
 add to them, are in the README there.
 
-Anyone can see the pages. Chat and Annotate open behind a window that asks for the password, and the server
+Anyone can see the pages. Chat and Annotate open behind a box that asks for the password, and the server
 refuses what they do without it: only the pages, the clips and the examples of the Datasets page are public.
 After ten wrong passwords from one address, or 300 from everywhere, nobody there can try for 15 minutes.
 

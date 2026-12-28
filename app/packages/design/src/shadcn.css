@@ -20,7 +20,7 @@
   --color-destructive: var(--color-ink);
   --color-border: var(--color-ink);
   --color-input: var(--color-ink);
-  --color-ring: var(--color-link);
+  --color-ring: var(--color-ink);
   --text-xs: var(--text-tag);
   --text-sm: var(--text-label);
   --text-base: var(--text-label);

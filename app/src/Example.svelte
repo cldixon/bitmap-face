@@ -84,8 +84,8 @@
   </div>
 {/snippet}
 
-<article bind:this={card} class="line">
-  <header class="dots-b flex flex-wrap items-center gap-x-5 pl-4 md:pl-5">
+<article bind:this={card} class="dots-t">
+  <header class="flex flex-wrap items-center gap-x-5 pt-4">
     <h3 class="basis-full py-2 font-label text-label md:flex-1 md:basis-0">{example.title}</h3>
     {#if length}
       <Range
@@ -96,15 +96,15 @@
         aria-label="Moment in {example.title}"
         aria-valuetext="{(frame / FPS).toFixed(1)} seconds"
       />
-      <Button class="w-30 px-0" onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</Button>
+      <Button variant="outline" size="small" class="w-24 px-0" onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</Button>
     {/if}
   </header>
-  <div class="grid md:grid-cols-2">
-    <section class="min-w-0 p-4 md:p-5">
+  <div class="grid gap-6 pt-3 pb-6 md:grid-cols-2 md:gap-10">
+    <section class="min-w-0">
       <h4 class="mb-2 font-label text-label">Source</h4>
       {@render parts(example.source)}
     </section>
-    <section class="dots-t min-w-0 p-4 md:dots-l md:border-t-0 md:p-5">
+    <section class="min-w-0">
       <h4 class="mb-2 font-label text-label">Converted</h4>
       {@render parts(example.made)}
     </section>
