@@ -56,4 +56,5 @@ python -m bitmap_face.datasets examples.json                    # dataset exampl
 ```
 
 To ask a new kind of question, add a mode to `app/src/lib/tasks.ts` and its buttons to
-`app/src/Annotate.svelte`. A clip pushed with `"asked": false` is kept but makes no question. When a dataset changes, update `app/src/lib/datasets.ts`.
+`app/src/Annotate.svelte`. A clip pushed with `"asked": false` is kept but makes no question. When a dataset changes, update `app/src/lib/datasets.ts`. The lines
+that an empty chat offers are in `app/src/lib/starters.ts`.

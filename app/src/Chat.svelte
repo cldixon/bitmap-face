@@ -25,6 +25,7 @@
   import { loadPlayer } from "./lib/face";
   import { pack } from "./lib/icon";
   import { Moving, bytes, record, records } from "./lib/moving";
+  import { STARTERS } from "./lib/starters";
   import { VERSIONS, remember, remembered, shortName } from "./lib/versions";
 
   /** For a face with one expression a token. Slower than the model writes, so each token's face can be seen. */
@@ -60,6 +61,7 @@
   let stream: AbortController | undefined;
 
   let draft = $state("");
+  let box = $state<HTMLTextAreaElement | null>(null);
   let writing = $state<string | null>(null);
   /** The face as it said the last words, which goes beside them. */
   let now = $state.raw<Uint8Array>();
@@ -215,11 +217,23 @@
     send();
   }
 
-  async function send(event?: SubmitEvent) {
+  function send(event?: SubmitEvent) {
     event?.preventDefault();
     const said = draft.trim();
     if (!said || writing !== null) return;
     draft = "";
+    say(said);
+  }
+
+  /** One press sends it. The box takes the focus, because the button that had it goes away. */
+  function start(line: string) {
+    if (writing !== null) return;
+    // On a phone that would bring the keyboard up, over the face.
+    if (!matchMedia("(pointer: coarse)").matches) box?.focus();
+    say(line);
+  }
+
+  async function say(said: string) {
     error = "";
     feeling = "";
     messages.push({ role: "user", content: said });
@@ -378,6 +392,17 @@
               <MessageScroller.Item>{@render spoken(shortName(version), writing, now)}</MessageScroller.Item>
             {:else if messages.length}
               <Button variant="action" size="inline" class="self-start text-note" onclick={clear}>Start over</Button>
+            {:else if !draft}
+              <ul aria-label="Things to say" class="starters mt-auto flex flex-col items-start gap-2">
+                {#each STARTERS as line}
+                  <li>
+                    <Button variant="outline" size="small" class="shrink text-left whitespace-normal" onclick={() => start(line)}>
+                      <!-- On a phone, two rows of each, so that all three are in view. All of it is sent. -->
+                      <span class="max-lg:line-clamp-2">{line}</span>
+                    </Button>
+                  </li>
+                {/each}
+              </ul>
             {/if}
           </MessageScroller.Content>
         </MessageScroller.Viewport>
@@ -393,6 +418,7 @@
         enterkeyhint="send"
         maxlength={2000}
         class="max-h-39 flex-1"
+        bind:ref={box}
         bind:value={draft}
         oninput={typed}
         onkeydown={pressed}
@@ -428,7 +454,7 @@
       text-align: right;
     }
   }
-  :global(.typing) .pickers {
+  :global(.typing) :is(.pickers, .starters) {
     display: none;
   }
   /* Room for two halves: the chat on the left, and the face beside it. */
