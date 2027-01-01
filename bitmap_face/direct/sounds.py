@@ -15,8 +15,6 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from bitmap_face.direct.model import SOUNDS
-
 #: Sounds by what the mouth does. The last of the `SOUNDS` columns is being inside a word at all.
 KINDS = {
     "wide": "AA AE AH AO AW AY",
@@ -28,6 +26,7 @@ KINDS = {
     "rest": "D DH G HH K L N NG S T TH Y Z",
 }
 COLUMN = {sound: i for i, some in enumerate(KINDS.values()) for sound in some.split()}
+SOUNDS = len(KINDS) + 1  # columns; `model.py` counts on it, and this file does without torch
 LETTERS = {
     **dict.fromkeys("a", 0), **dict.fromkeys("eo", 1), **dict.fromkeys("iuy", 2),
     **dict.fromkeys("mbp", 3), **dict.fromkeys("fv", 4), **dict.fromkeys("wr", 5),

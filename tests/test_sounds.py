@@ -57,7 +57,7 @@ def test_a_trained_face_can_be_given_sounds(tmp_path):
     words, mouth = torch.randn(2, 12, 3, 8), torch.rand(2, 12, READER.sounds, SOUNDS)
     told = (past, words, one, one, None, None)
     assert torch.equal(after.read(*told, mouth), before.read(*told))  # nothing changes at first
-    cfg = TrainConfig(minutes=0.03, batch=2, faces=2, warmup=1, every=10**9)
+    cfg = TrainConfig(minutes=0.1, batch=2, faces=2, warmup=1, every=10**9)
     train(data, states, READER, cfg, tmp_path / "a", after=before)
     face, _ = DirectFace.load(tmp_path / "a" / "direct.pt")
     assert face.say.weight.abs().sum() > 0
